@@ -3,16 +3,16 @@
 
 param(
     [Parameter(Position=0)]
-    [ValidateSet("init", "api", "ui", "test", "clean", "help", "")]
+    [ValidateSet("init", "api", "demo", "test", "clean", "help", "")]
     [string]$Command = "help"
 )
 
 function Show-Help {
     Write-Host "Agentic Loan Decision System - Available Commands:" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "  .\setup.ps1 init    - Complete system initialization (dependencies + artifacts + RAG)" -ForegroundColor Green
+    Write-Host "  .\setup.ps1 init    - Install API and training dependencies" -ForegroundColor Green
     Write-Host "  .\setup.ps1 api     - Start FastAPI backend server on port 8000" -ForegroundColor Green
-    Write-Host "  .\setup.ps1 ui      - Start Streamlit dashboard on port 8501" -ForegroundColor Green
+    Write-Host "  .\setup.ps1 demo    - Start the synthetic investor demo on port 8765" -ForegroundColor Green
     Write-Host "  .\setup.ps1 test    - Run pytest test suite" -ForegroundColor Green
     Write-Host "  .\setup.ps1 clean   - Clean generated files and caches" -ForegroundColor Green
     Write-Host ""
@@ -27,13 +27,10 @@ function Initialize-System {
     python -m pip install --upgrade pip
     python -m pip install -r requirements.txt
     
-    # Build artifacts
-    Write-Host "Building ML artifacts..." -ForegroundColor Yellow
-    python pipeline/build_artifacts.py
-    
-    # Ingest documents
-    Write-Host "Ingesting RAG documents..." -ForegroundColor Yellow
-    python pipeline/ingest_rag.py
+    python -m pip install -r requirements-training.txt
+
+    Write-Host "Configure reviewed policy evidence: python -m pipeline.ingest_rag --help" -ForegroundColor Yellow
+    Write-Host "Train and activate a PD release: see docs/pd-serving.md" -ForegroundColor Yellow
     
     Write-Host "Initialization complete!" -ForegroundColor Green
 }
@@ -44,9 +41,9 @@ function Start-API {
     uvicorn api.app:app --reload --port 8000
 }
 
-function Start-UI {
-    Write-Host "Starting Streamlit dashboard on http://localhost:8501" -ForegroundColor Cyan
-    streamlit run frontend/streamlit_app.py
+function Start-Demo {
+    Write-Host "Starting synthetic demo: http://127.0.0.1:8765/apply/ and http://127.0.0.1:8765/manager/" -ForegroundColor Cyan
+    python -m demo.run --port 8765
 }
 
 function Run-Tests {
@@ -79,7 +76,7 @@ function Clean-Files {
 switch ($Command) {
     "init" { Initialize-System }
     "api" { Start-API }
-    "ui" { Start-UI }
+    "demo" { Start-Demo }
     "test" { Run-Tests }
     "clean" { Clean-Files }
     "help" { Show-Help }

@@ -120,17 +120,15 @@ persistent storage. New workflow tables are additive and created by `init_db`:
 tenant ownership are preserved and are not automatically exposed or backfilled into
 tenant queues. A controlled ownership migration is needed for those historical rows.
 
-## Review console
+## Loan Manager page
 
-```powershell
-streamlit run frontend/review_app.py
-```
-
-Configure API_BASE_URL, enter the operator's credential, select a queue and application,
-and inspect reasons/citations before acting. The API enforces roles independently of
-the UI. The existing application dashboard uses a service credential from LOAN_API_TOKEN
-(or Streamlit secrets), retains idempotency keys across failed requests, and directs
-history access to the authenticated review console. It no longer opens the audit database.
+The review queue is the Loan Manager page at `/manager/` (see the [demo guide](investor-demo.md)).
+One loan manager identity holds the reviewer, supervisor and auditor roles; its actions call
+the same audited review, recourse and monitoring code through `/api/v1/manager/*`, and case
+claiming happens automatically. The API enforces roles independently of the UI, and the page
+never opens the audit database directly. **Ask borrower** records a `REQUEST_INFORMATION`
+event and shows the message on the borrower page; the borrower's update is re-evaluated as a
+`REEVALUATE` event (reason `BORROWER_UPDATE`) and returns to the manager for a decision.
 
 ## Validation
 
@@ -144,7 +142,7 @@ is performed by review actions.
 
 ## Cash-flow evidence and consent
 
-The console displays aggregate cash-flow evidence, monthly income, recurring debts,
+The Loan Manager page displays aggregate cash-flow evidence, monthly income, recurring debts,
 living expenses, policy citations and all four stress results. It fetches the current
 consent state separately from the immutable assessment. Integrators register signed
 provider consent receipts and statements through the [cash-flow API](cashflow-assessment.md).
@@ -164,5 +162,5 @@ to affected unresolved cases, retaining the original decision/audit. A subgroup
 disparity pauses the whole model/product cohort. Case versions advance; reload
 before acting. Alert resolution requires a sufficiently supported clean report and
 supervisor justification. Held cases then require re-evaluation; resolution alone
-does not approve them. See [monitoring controls](model-monitoring.md) and the
-[Loan Intelligence console](investor-demo.md).
+does not approve them; the Loan Manager page's **Resume** re-checks held cases after resolution.
+See [monitoring controls](model-monitoring.md) and the [demo guide](investor-demo.md).

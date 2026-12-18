@@ -285,7 +285,7 @@ def log_decision(
 
 def get_decision_stats(db: Session) -> dict:
     """
-    Aggregate stats for the Streamlit dashboard.
+    Aggregate audit statistics.
     Returns counts and averages from the last 1000 decisions.
     """
     from sqlalchemy import func

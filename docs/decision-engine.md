@@ -132,7 +132,7 @@ Financial ratios, hard policies, risk and model inputs use conservative verified
 income/debt values. Historical v3 automated records remain readable; approval actions
 still require the current mandatory checks and fresh consented evidence.
 
-## Monitoring and the operator console
+## Monitoring and the pages
 
 New decisions require current version-matched monitoring evidence. See the
 [fairness and monitoring guide](model-monitoring.md) for reviewed controls, drift
@@ -141,6 +141,6 @@ alerts and public decisions share the audit transaction. Human approvals and
 verified recourse fence the same control generation. Missing/stale monitoring
 cannot become an automatic decision. Historical v3/v4 snapshots remain readable.
 
-The [Loan Intelligence console](investor-demo.md) is served at `/console/`. Its
-isolated synthetic runner provides an investor walkthrough without altering
+The [borrower and Loan Manager pages](investor-demo.md) are served at `/apply/` and
+`/manager/`. The isolated synthetic runner provides a walkthrough without altering
 production configuration. Synthetic records and exported notices carry their mode.

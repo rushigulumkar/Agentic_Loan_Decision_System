@@ -1,7 +1,7 @@
 > **Current investor deployment:** [Hosted demo instructions](docs/investor-demo.md#hosted-investor-demo-on-render).
 > `render.yaml` targets a separate synthetic-only Render web service on **Main**,
 > built with `requirements-demo.txt` and started with `python -m demo.hosted`.
-> The operator frontend and API share the service; the frontend URL ends in `/console/`.
+> The operator frontend and API share the service; the borrower page is `/apply/` and the Loan Manager page is `/manager/`.
 > The older infrastructure notes below describe live integration and the earlier prototype.
 
 > Current v6 deployment requires [calibrated PD releases](docs/pd-serving.md),
@@ -17,15 +17,9 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                   STREAMLIT COMMUNITY CLOUD                      │
-│            frontend/streamlit_app_cloud.py                       │
-│            Auto-deploys from GitHub on every push                │
-└─────────────────────────┬────────────────────────────────────────┘
-                          │  HTTPS POST  /api/v1/evaluate
-                          ▼
-┌──────────────────────────────────────────────────────────────────┐
 │                      RENDER  (Web Service)                       │
 │          uvicorn api.app:app  —  free tier, sleeps after 15m    │
+│          Pages: /apply/ (borrower) and /manager/ (manager)       │
 └────────────┬───────────────────────────────────┬─────────────────┘
              │                                   │
              ▼                                   ▼
@@ -43,12 +37,6 @@
                           │   GROQ API  (free)  │
                           │   Llama 3.1 8B      │
                           └─────────────────────┘
-                          ┌─────────────────────┐
-                          │   HUGGING FACE HUB  │
-                          │   Model artefacts   │
-                          │   (downloaded on    │
-                          │    container boot)  │
-                          └─────────────────────┘
 ```
 
 | Service | URL | Free tier |
@@ -56,9 +44,7 @@
 | Render | render.com | 750 h/month, sleeps after 15 min inactivity |
 | Neon | neon.tech | 0.5 GB storage, free forever |
 | Chroma Cloud | trychroma.com | 1 M embeddings, free forever |
-| HuggingFace Hub | huggingface.co | Unlimited public repos |
 | Groq | console.groq.com | ~14 400 req/day on free tier |
-| Streamlit | share.streamlit.io | Unlimited public apps |
 
 **Total monthly cost: $0**
 
@@ -155,7 +141,7 @@ git push origin main
    PD_RELEASE_ROOT     = /persistent/pd_releases
    SECRET_KEY            = <random 64-char hex>
    ALLOWED_HOSTS         = loan-decision-api.onrender.com
-   CORS_ORIGINS          = https://your-app.streamlit.app
+   CORS_ORIGINS          = https://your-console-origin.example
    LOG_LEVEL             = INFO
    DEBUG                 = false
    ```
@@ -191,32 +177,6 @@ curl -X POST https://loan-decision-api.onrender.com/api/v1/evaluate \
 
 ---
 
-## Step 5 — Streamlit Community Cloud (Frontend)
-
-1. Go to **[share.streamlit.io](https://share.streamlit.io)** → sign in with GitHub.
-2. Click **New app**.
-3. Fill in:
-
-   | Field | Value |
-   |---|---|
-   | **Repository** | `your-github-username/Agentic_Loan_Decision_System` |
-   | **Branch** | `main` |
-   | **Main file path** | `frontend/streamlit_app_cloud.py` |
-
-4. Click **Advanced settings → Secrets** and paste:
-
-   ```toml
-   API_BASE_URL = "https://loan-decision-api-y23b.onrender.com"
-   ```
-
-5. Click **Deploy**.  
-   Streamlit installs `streamlit_requirements.txt` automatically if present,  
-   otherwise it uses the full `requirements.txt`.
-
-6. Your app is live at `https://your-app.streamlit.app`.
-
----
-
 ## Updating the Deployment
 
 ```bash
@@ -225,7 +185,6 @@ git add .
 git commit -m "fix: ..."
 git push origin main
 # → Render redeploys automatically
-# → Streamlit Cloud redeploys automatically
 ```
 
 ---
@@ -281,10 +240,10 @@ make init                    # Mac / Linux
 
 # 3. Run
 make api                     # http://localhost:8000
-make ui                      # http://localhost:8501
+make demo                    # synthetic demo: http://127.0.0.1:8765/apply/ and /manager/
 
 # 4. Test
-make test                    # 28 unit tests
+make test                    # pytest suite
 python utils/db_utils.py     # verify DB connection
 # See docs/pd-serving.md for PD release activation checks
 ```
@@ -303,9 +262,9 @@ python utils/db_utils.py     # verify DB connection
 
 | `SECRET_KEY` | ✅ prod | `python -c "import secrets; print(secrets.token_hex(32))"` |
 | `ALLOWED_HOSTS` | ✅ prod | Your Render URL |
-| `CORS_ORIGINS` | ✅ prod | Your Streamlit Cloud URL |
+| `CORS_ORIGINS` | ✅ prod | Origins allowed to call the API from separately hosted pages |
 
-The Loan Intelligence operator console is served at `/console/`. See
+The borrower page is served at `/apply/` (set `APPLICANT_TENANT_ID`) and the Loan Manager page at `/manager/`. See
 [monitoring setup](docs/model-monitoring.md) before enabling v6 automated decisions;
 missing approved baselines/controls require review. Run the
 [isolated investor demo](docs/investor-demo.md) locally with `python -m demo.run`.

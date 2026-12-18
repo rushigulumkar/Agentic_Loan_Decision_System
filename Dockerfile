@@ -45,9 +45,10 @@ RUN mkdir -p models data chroma_db logs && \
 # Switch to non-root user
 USER app
 
-# Build artifacts and ingest documents
-RUN python pipeline/build_artifacts.py && \
-    python pipeline/ingest_rag.py
+# No model or policy artifacts are built into the image. Calibrated PD releases are
+# trained, packaged and explicitly activated (docs/pd-serving.md), and reviewed policy
+# evidence is ingested with `python -m pipeline.ingest_rag --manifest ... --output ...`
+# (docs/policy-evidence.md). Mount or configure both at deploy time.
 
 # Expose port
 EXPOSE 8000

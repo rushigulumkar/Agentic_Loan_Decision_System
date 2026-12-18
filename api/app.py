@@ -4,16 +4,15 @@ api/app.py
 FastAPI Application — Production Entry Point
 
 Startup sequence (runs once per container boot on Render):
-  1. Download missing model artefacts from HuggingFace Hub
-  2. Initialise Neon.tech Postgres tables (idempotent CREATE IF NOT EXISTS)
-  3. Verify Chroma vector-store connectivity
-  4. Register routes, middleware, exception handlers
+  1. Initialise Neon.tech Postgres tables (idempotent CREATE IF NOT EXISTS)
+  2. Verify Chroma vector-store connectivity
+  3. Register routes, middleware, exception handlers
+
+Calibrated PD releases are activated explicitly from PD_RELEASE_ROOT (docs/pd-serving.md).
 
 Environment variables required for full cloud mode:
   GROQ_API_KEY             — primary LLM
   DATABASE_URL             — Neon.tech postgres connection string
-  HUGGINGFACE_REPO_ID      — e.g. "yourname/loan-decision-assets"
-  HUGGINGFACE_API_TOKEN    — HF access token (private repos)
   CHROMA_CLOUD_API_KEY     — Chroma Cloud API key
   CHROMA_CLOUD_TENANT      — Chroma Cloud tenant ID
   CORS_ORIGINS             — comma-separated allowed origins
@@ -97,7 +96,7 @@ app = FastAPI(
         "Evidence-backed loan assessment with human review, "
         "fairness and drift monitoring, and explainable decisions.\n\n"
         "Backend: Render · DB: Neon Postgres · VectorDB: Chroma Cloud · "
-        "LLM: Groq (Llama 3.1) · Models: HuggingFace Hub"
+        "LLM: Groq · Models: calibrated PD release registry"
     ),
     version     = "2.0.0",
     docs_url    = None if IS_PRODUCTION else "/docs",
@@ -137,10 +136,35 @@ app.include_router(monitoring_router, prefix="/api/v1", tags=["Model Monitoring"
 from api.routes.models import router as models_router
 app.include_router(models_router, prefix="/api/v1", tags=["Calibrated PD Models"])
 
-# The dashboard has no embedded credentials or production demo bypass.
+from api.routes.applicant import router as applicant_router
+app.include_router(applicant_router, prefix="/api/v1", tags=["Borrower Page"])
+from api.routes.manager import router as manager_router
+app.include_router(manager_router, prefix="/api/v1", tags=["Loan Manager Page"])
+
+# Two pages: /apply/ for borrowers and /manager/ for the loan manager. Neither embeds
+# credentials; the manager page needs an access key except in the synthetic demo.
 from pathlib import Path
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-app.mount("/console", StaticFiles(directory=Path(__file__).resolve().parents[1]/"frontend/investor",html=True),name="investor-console")
+_frontend = Path(__file__).resolve().parents[1] / "frontend"
+app.mount("/apply", StaticFiles(directory=_frontend / "apply", html=True), name="borrower-page")
+app.mount("/manager", StaticFiles(directory=_frontend / "manager", html=True), name="manager-page")
+app.mount("/assets", StaticFiles(directory=_frontend / "shared"), name="shared-assets")
+
+
+@app.middleware("http")
+async def revalidate_pages(request, call_next):
+    """Browsers re-check page files on each load, so an update is never served stale."""
+    response = await call_next(request)
+    if request.url.path.startswith(("/apply", "/manager", "/assets")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.get("/console", include_in_schema=False)
+@app.get("/console/", include_in_schema=False)
+async def old_console():
+    return RedirectResponse("/manager/", status_code=308)
 
 # ---------------------------------------------------------------------------
 # Health & status endpoints
@@ -154,6 +178,8 @@ async def root():
         "environment":   os.getenv("ENVIRONMENT", "development"),
         "docs":          "/docs",
         "health":        "/health",
+        "borrower_page": "/apply/",
+        "manager_page":  "/manager/",
     }
 
 
@@ -261,7 +287,6 @@ async def detailed_status() -> Dict[str, Any]:
         "groq_model":        os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
         "database_backend":  "neon" if os.getenv("DATABASE_URL", "").startswith("postgresql") else "sqlite",
         "vector_db_backend": "cloud" if os.getenv("CHROMA_CLOUD_API_KEY") else "local",
-        "model_storage":     "huggingface" if os.getenv("HUGGINGFACE_REPO_ID") else "local",
         "cors_origins":      _parse_cors_origins(),
     }
 

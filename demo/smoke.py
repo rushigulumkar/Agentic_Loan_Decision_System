@@ -25,9 +25,10 @@ def exercise(url,*,allow_hosted_demo=False):
             response=client.request(method,path,json=body,headers=headers)
             if response.status_code!=200:raise AssertionError(f"{method} {path}: {response.status_code}: {response.text}")
             return response.json()
-        for path in ("/console/","/console/app.js","/console/styles.css"):
-            response=client.get(path);assert response.status_code==200
-        assert "Loan Intelligence" in client.get("/console/").text
+        for path in ("/apply/","/apply/apply.js","/apply/apply.css","/manager/","/manager/manager.js","/manager/manager.css","/assets/base.css"):
+            response=client.get(path);assert response.status_code==200,path
+        assert "Apply for a loan" in client.get("/apply/").text and "Loan Manager" in client.get("/manager/").text
+        portal=exercise_portal(call)
         def application(scenario):
             data={"applicant_name":"Synthetic smoke-test borrower","loan_type":"personal","age_years":35,
                 "bureau_score":720 if scenario=="model_caution" else 780,"monthly_income_inr":100000,
@@ -87,7 +88,41 @@ def exercise(url,*,allow_hosted_demo=False):
         assert events
         return {"synthetic_only":True,"scenarios":{k:v["decision"] for k,v in outcomes.items()},
             "idempotent_replays":True,"verified_recourse_options":len(recourse["options"]),"shift_alerts_and_review_routing":True,
-            "evidenced_resolution_and_reevaluation":True,"static_console_assets":True,"governance_events":len(events)}
+            "evidenced_resolution_and_reevaluation":True,"borrower_and_manager_pages":portal,"governance_events":len(events)}
+
+
+def exercise_portal(call):
+    """Borrower applies on /apply/, the loan manager asks for evidence, the borrower updates, the manager approves."""
+    figures={"monthly_income_inr":110000,"existing_monthly_obligations_inr":6000,"essential_monthly_expenses_inr":25000}
+    person={"age_years":33,"gender":"Female","pin_code":"411001","employment_type":"salaried","id_type":"PAN",
+            "pep":False,"kfs_acknowledged":True,"requested_amount_inr":250000,"tenure_months":36}
+    from demo.identity import demo_pan
+    product=call("GET","/api/v1/applicant/product")
+    assert product["mode"]=="SYNTHETIC_DEMO" and product["bank_available"]
+    quote=call("GET","/api/v1/applicant/quote?amount=250000&tenure=36")
+    assert quote["monthly_emi_inr"]>0 and quote["apr_pct"]>=quote["interest_rate_annual_pct"]
+    link=call("POST","/api/v1/applicant/bank-link",{**figures,"consent":True})["link_id"]
+    direct=call("POST","/api/v1/applicant/applications",{**figures,**person,"request_key":uuid.uuid4().hex,
+        "full_name":"Smoke Borrower A","id_number":demo_pan(790,830,"SMKPA"),"bank_link_id":link})
+    assert direct["status"]["status"]=="APPROVED",direct
+    pending=call("POST","/api/v1/applicant/applications",{**figures,**person,"request_key":uuid.uuid4().hex,
+        "full_name":"Smoke Borrower B","id_number":demo_pan(790,830,"SMKPB")})
+    identifier,pin=pending["application_id"],pending["pin"]
+    assert pending["status"]["status"]=="IN_REVIEW"
+    detail=call("POST",f"/api/v1/manager/applications/{identifier}/ask",{"message":"Please connect your bank account to verify income."})
+    assert detail["stage"]=="waiting"
+    view=call("POST","/api/v1/applicant/status",{"application_id":identifier,"pin":pin})
+    assert view["status"]=="INFO_NEEDED" and "bank" in view["message"]
+    link=call("POST","/api/v1/applicant/bank-link",{**figures,"consent":True,"application_id":identifier,"pin":pin})["link_id"]
+    view=call("POST",f"/api/v1/applicant/applications/{identifier}/update",{**figures,"pin":pin,"request_id":uuid.uuid4().hex,
+        "requested_amount_inr":250000,"tenure_months":36,"employment_type":"salaried","bank_link_id":link})
+    assert view["status"]=="IN_REVIEW"
+    detail=call("POST",f"/api/v1/manager/applications/{identifier}/decision",{"decision":"APPROVED","reason":"VERIFIED_AFTER_REVIEW"})
+    assert detail["stage"]=="manager_approved"
+    assert call("POST","/api/v1/applicant/status",{"application_id":identifier,"pin":pin})["status"]=="APPROVED"
+    counts=call("GET","/api/v1/manager/dashboard")["counts"]
+    assert counts["applied"]==sum(counts[k] for k in ("in_process","auto_approved","auto_rejected","needs_review","manager_approved","manager_rejected"))
+    return {"auto_approved":True,"ask_update_approve":True}
 
 
 def main():

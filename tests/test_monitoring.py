@@ -388,14 +388,14 @@ def test_report_failure_rolls_back_instead_of_committing_partial_controls(monito
         assert not db.query(MonitoringAlert).filter_by(tenant_id=tenant).count()
 
 
-def test_production_app_exposes_console_but_no_synthetic_bypass():
+def test_production_app_exposes_pages_but_no_synthetic_bypass():
     client=TestClient(app)
     assert client.get("/demo/session").status_code==404
     assert client.post("/demo/cohort/shift").status_code==404
-    page=client.get("/console/")
-    assert page.status_code==200 and "<title>Loan Intelligence</title>" in page.text
-    script=client.get("/console/app.js").text
-    assert "localStorage" not in script and "CASHFLOW_PROVIDER_KEYS" not in script
+    for page,script in (("/apply/","/apply/apply.js"),("/manager/","/manager/manager.js")):
+        assert client.get(page).status_code==200
+        text=client.get(script).text
+        assert "localStorage" not in text and "sessionStorage" not in text and "CASHFLOW_PROVIDER_KEYS" not in text
 
 
 def test_stale_monitoring_cannot_produce_an_automated_decision(monitored):

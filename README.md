@@ -14,9 +14,9 @@ python -m pip install -r requirements-training.txt
 python -m demo.run --port 8765
 ```
 
-Open [Loan Intelligence](http://127.0.0.1:8765/console/). Each launch trains and validates the reproducible synthetic PD model, creates an isolated local database and seeds approval, review and rejection examples. On Windows, `./Start-InvestorDemo.ps1 -Port 8765 -Background` starts a hidden local worker.
+Open the [borrower page](http://127.0.0.1:8765/apply/) and the [Loan Manager page](http://127.0.0.1:8765/manager/). Each launch trains and validates the reproducible synthetic PD model, creates an isolated local database and seeds four borrower applications (auto-approved, two needing review, auto-rejected) through the borrower page API. On Windows, `./Start-InvestorDemo.ps1 -Port 8765 -Background` starts a hidden local worker.
 
-The console supports editable applications, evidence inspection, human review, verified recourse, drift alerts, recovery and downloads. `render.yaml` now configures a separate public synthetic demo from branch `Main`, served by `python -m demo.hosted` at `/console/`. The [walkthrough](docs/investor-demo.md) explains the scenarios and local-only demo credentials.
+Borrowers apply in four steps and track their application with an ID and PIN. The single Loan Manager sees a live dashboard (applied, in process, auto-approved, auto-rejected with reasons, needs review with reasons, manager decisions), inspects every check and timeline, approves or rejects, asks the borrower for information, offers verified new terms and resumes automation after a drift hold. `render.yaml` configures a separate public synthetic demo from branch `Main`, served by `python -m demo.hosted`. The [walkthrough](docs/investor-demo.md) explains the scenarios and local-only demo credentials.
 
 ## Current implementation
 
@@ -30,10 +30,11 @@ The console supports editable applications, evidence inspection, human review, v
 | Re-evaluated amount, tenure and quoted debt-payoff alternatives | [Borrower recourse](docs/borrower-recourse.md) |
 | Consented statements, verified income/debt and affordability stresses | [Cash-flow assessment](docs/cashflow-assessment.md) |
 | Subgroup diagnostics, full model-feature drift, PD drift and cohort holds | [Monitoring](docs/model-monitoring.md) |
+| Borrower page and Loan Manager page | [Demo and pages](docs/investor-demo.md) |
 
 ## Real integration
 
-Run `uvicorn api.app:app --host 127.0.0.1 --port 8000` and open `/console/` or `/docs`. Configure authenticated roles, the audit database, trusted provider bridge and reviewed lender/policy evidence. Train on a lender-reviewed outcome extract, evaluate the locked final test, package and explicitly activate a matching product release and monitoring reference. Training never activates a model automatically.
+Run `uvicorn api.app:app --host 127.0.0.1 --port 8000` and open `/apply/`, `/manager/` or `/docs`. Set `APPLICANT_TENANT_ID` to open the borrower page. Configure authenticated roles, the audit database, trusted provider bridge and reviewed lender/policy evidence. Train on a lender-reviewed outcome extract, evaluate the locked final test, package and explicitly activate a matching product release and monitoring reference. Training never activates a model automatically.
 
 Live mode rejects synthetic releases. A checksum establishes artifact consistency, not source authenticity or lender approval. The synthetic default generator, policy fixtures and demo statements establish software behavior only. KYC/KFS/PEP assertions need actual provider integrations. Neither a model score nor subgroup diagnostics certify regulatory compliance.
 

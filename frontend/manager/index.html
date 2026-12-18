@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loan Manager · Loan Intelligence</title>
+<link rel="stylesheet" href="/assets/base.css">
+<link rel="stylesheet" href="manager.css">
+</head>
+<body>
+<header class="top">
+  <span class="brand"><i></i>Loan Manager</span>
+  <span class="spacer"></span>
+  <span id="demo" class="row hidden">
+    <span class="tag">Demo · synthetic data</span>
+    <button class="btn sm ghost light" data-act="shift">Simulate drift</button>
+    <button class="btn sm ghost light" data-act="recover">Simulate recovery</button>
+  </span>
+  <span id="health" class="badge grey">…</span>
+  <span id="live" class="live" title="Live"><span class="dot"></span></span>
+</header>
+
+<section id="signin" class="wrap hidden">
+  <div class="card" style="max-width:420px;margin:40px auto">
+    <h2 style="margin-bottom:16px">Sign in</h2>
+    <form id="signin-form" class="stack" onsubmit="return false">
+      <label class="field"><span>Access key</span><input type="password" name="key" autocomplete="current-password"></label>
+      <div class="err" id="signin-err"></div>
+      <button class="btn" data-act="signin">Sign in</button>
+    </form>
+  </div>
+</section>
+
+<main id="main" class="hidden">
+  <section id="paused" class="paused hidden"></section>
+  <section class="tiles" id="tiles"></section>
+  <section class="reasons" id="reasons"></section>
+  <section class="list card">
+    <div class="tabs" id="tabs"></div>
+    <div id="rows"></div>
+  </section>
+</main>
+
+<aside id="drawer" class="drawer hidden" aria-label="Application"></aside>
+<div id="shade" class="shade hidden"></div>
+
+<script src="manager.js"></script>
+</body>
+</html>

@@ -9,7 +9,7 @@ Coverage:
   3. Response schema contract — required keys and types
 
 These tests do NOT require a live API server — they call the orchestrator
-directly. They DO require the artefacts from pipeline/build_artifacts.py.
+directly. Model-dependent paths use the configured calibrated PD release.
 """
 
 import pytest

@@ -93,3 +93,7 @@ test_api_simple.py
 
 # Locally built calibrated default-risk releases
 artifacts/pd_releases/
+
+# --- Promo video project (kept outside version control) ---
+brag-output/
+brag-output*/

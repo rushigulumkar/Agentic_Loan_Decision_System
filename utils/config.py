@@ -53,13 +53,6 @@ class Config:
     CHROMA_CLOUD_DATABASE: str = os.getenv("CHROMA_CLOUD_DATABASE", "")
     
     # ============================================================================
-    # HuggingFace Configuration
-    # ============================================================================
-    
-    HUGGINGFACE_API_TOKEN: str = os.getenv("HUGGINGFACE_API_TOKEN", "")
-    HUGGINGFACE_REPO_ID: str = os.getenv("HUGGINGFACE_REPO_ID", "")
-    
-    # ============================================================================
     # Application Configuration
     # ============================================================================
     

@@ -143,8 +143,9 @@ accounts can read but cannot generate reports. All reads and writes enforce tena
 scope. Compare `base_version` with the current case before using a historical report;
 a cached report does not become a fresh assessment on replay.
 
-The review console includes a recourse form and displays cost differences, remaining
-conditions and exact scenario JSON. A reviewer can use the ordinary re-evaluation
+The Loan Manager page's **Offer new terms** runs this search and lists the verified
+options; the manager sends one to the borrower, whose acceptance re-evaluates the case
+with that scenario and returns it to the manager for a decision. A reviewer can use the ordinary re-evaluation
 workflow after real conditions are satisfied, with updated evidence and justification.
 There is deliberately no automatic 'apply hypothetical payoff' operation.
 

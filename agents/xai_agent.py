@@ -1,9 +1,8 @@
-"""Explain authoritative records; optional SHAP attributes the exact scored model.
+"""Explain authoritative records from their recorded reasons and evidence.
 
 This module never decides eligibility, selects a threshold, or loads another model.
 """
 import logging
-import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -58,46 +57,20 @@ FEATURE_METADATA = {'bureau_score': {'name': 'Credit Bureau Score', 'category': 
 
 
 def explain_decision(record, features_array=None, model=None) -> dict:
-    """Explain the recorded decision; optional SHAP explains its exact model only."""
+    """Explain the recorded decision from its own reasons and evidence.
+
+    ``features_array`` and ``model`` are accepted for caller compatibility only. Raw
+    TreeSHAP on an uncalibrated base estimator is not an attribution of the fitted
+    preprocessing + calibration composition, and the legacy approval classifier it
+    once explained has been removed, so no model attribution is produced.
+    """
     from agents.decision_engine import render_explanations
     result = render_explanations(record)
     raw = result["raw_data"]
     raw["model_version"] = record.model_version
     if record.score_semantics == "DEFAULT_PROBABILITY":
-        # TreeSHAP on an uncalibrated base estimator is not an attribution of the
-        # fitted preprocessing + calibration composition. Never relabel it as one.
         raw["attribution_error"] = "Calibrated pipeline attribution is unavailable; explanations use the recorded PD, policy evidence and affordability checks."
-        return result
-    if record.decision == "REVIEW_REQUIRED" or features_array is None or model is None:
-        return result
-    try:
-        import shap
-        from utils.preprocessing import SimplifiedPipeline
-        # Never load a separately fitted explainer: it may belong to another model.
-        explainer = shap.TreeExplainer(model)
-        values = np.asarray(explainer.shap_values(features_array), dtype=float)
-        if values.shape != features_array.shape or not np.isfinite(values).all():
-            raise ValueError("Invalid attribution shape or values")
-        base = float(np.asarray(explainer.expected_value).reshape(-1)[0])
-        margin = base + float(values[0].sum())
-        probability = 1 / (1 + np.exp(-np.clip(margin, -700, 700)))
-        if not np.isclose(probability, record.approval_probability, atol=1e-5):
-            raise ValueError("Attributions do not reconstruct the recorded model score")
-        names = SimplifiedPipeline().feature_order
-        top = []
-        for i in np.argsort(np.abs(values[0]))[::-1][:10]:
-            key, value = names[i], float(values[0, i])
-            metadata = FEATURE_METADATA.get(key, {})
-            top.append({
-                "feature": key, "feature_name": metadata.get("name", key),
-                "feature_value": str(features_array[0, i]), "shap_value": value,
-                "direction": "positive" if value > 0 else "negative",
-                "interpretation": "Contribution to the recorded model's approval log-odds.",
-            })
-        raw.update(shap_available=True, shap_top_features=top,
-                   attribution_scale="log_odds", base_value=base)
-    except Exception:
-        logger.warning("Optional attribution unavailable for %s", record.decision_id, exc_info=True)
+    elif record.decision != "REVIEW_REQUIRED":
         raw["attribution_error"] = "Model attribution unavailable; decision reasons are recorded above."
     return result
 

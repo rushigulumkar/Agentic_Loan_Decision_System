@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apply for a loan · Loan Intelligence</title>
+<link rel="stylesheet" href="/assets/base.css">
+<link rel="stylesheet" href="apply.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><i></i>Loan Intelligence</a>
+  <span class="spacer"></span>
+  <span id="mode" class="tag hidden">Demo · synthetic data</span>
+</header>
+
+<main class="wrap" id="app" aria-live="polite"></main>
+
+<template id="t-home">
+  <section class="home">
+    <h1>Personal loan</h1>
+    <div class="choices">
+      <button class="choice" data-go="apply"><b>Apply</b><span>About 3 minutes</span></button>
+      <button class="choice" data-go="track"><b>Check my application</b><span>ID and PIN</span></button>
+    </div>
+  </section>
+</template>
+
+<script src="apply.js"></script>
+</body>
+</html>

@@ -87,6 +87,11 @@ class LoanApplicationRequest(BaseModel):
     borrower_subject_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     cashflow_evidence_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     essential_monthly_expenses_inr: Optional[float] = Field(default=None, ge=0, le=10_000_000, strict=True)
+    employment_type: Optional[str] = Field(
+        default=None, min_length=1, max_length=32,
+        description="Occupation category recorded in the borrower's economic profile "
+                    "(RBI Digital Lending Directions 2025, para 7(i)); also a monitored model input",
+    )
     
     application_id: Optional[str] = Field(
         default=None,

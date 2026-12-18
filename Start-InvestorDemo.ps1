@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    Write-Host "Loan Intelligence: http://127.0.0.1:$Port/console/"
+    Write-Host "Loan Intelligence  Borrower: http://127.0.0.1:$Port/apply/  Manager: http://127.0.0.1:$Port/manager/"
     if ($Background) {
         $demoLogDirectory = Join-Path $PSScriptRoot 'data'
         New-Item -ItemType Directory -Path $demoLogDirectory -Force | Out-Null
@@ -15,7 +15,7 @@ try {
         $demoProcess = Start-Process -FilePath $demoPython -ArgumentList @('-m', 'demo.run', '--port', $Port) `
             -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput $demoOutput -RedirectStandardError $demoErrors
-        $demoRecord = @{ process_id = $demoProcess.Id; port = $Port; url = "http://127.0.0.1:$Port/console/"; started_at = (Get-Date).ToUniversalTime().ToString('o') }
+        $demoRecord = @{ process_id = $demoProcess.Id; port = $Port; url = "http://127.0.0.1:$Port/manager/"; started_at = (Get-Date).ToUniversalTime().ToString('o') }
         $demoRecord | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $demoLogDirectory "investor-demo-$Port.process.json")
         Write-Host "Started hidden demo process $($demoProcess.Id). Logs: $demoErrors"
         Write-Host 'Startup takes a few seconds. No production .env is loaded.'

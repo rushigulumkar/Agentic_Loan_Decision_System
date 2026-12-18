@@ -1,7 +1,9 @@
-# Loan Intelligence investor demo
+# Loan Intelligence demo
 
-The responsive web console provides an interactive lending demonstration without
-bank credentials, cloud services, Node dependencies or a production database.
+Two pages, no bank credentials, cloud services, Node dependencies or production database:
+
+- **Borrower page** — `/apply/`: apply for a loan or check an application with its ID and PIN.
+- **Loan Manager page** — `/manager/`: live dashboard, every application, decisions and model health.
 
 From `Agentic_Loan_Decision_System`, run:
 
@@ -9,104 +11,100 @@ From `Agentic_Loan_Decision_System`, run:
 python -m demo.run --port 8765
 ```
 
-Open **http://127.0.0.1:8765/console/**. Keep the terminal running. Ctrl+C stops it.
-Windows users can also run `./Start-InvestorDemo.ps1 -Port 8765`. If the port is
-already occupied, choose another port and use that port in the URL. Each launch
-creates a fresh isolated session database and policy snapshot under
-`data/investor-demo/<session-id>/`. Existing sessions are retained, not overwritten.
-Use an ordinary local terminal if an agent sandbox isolates localhost networking.
+Open **http://127.0.0.1:8765/apply/** and **http://127.0.0.1:8765/manager/**. Keep the
+terminal running; Ctrl+C stops it. Windows users can also run `./Start-InvestorDemo.ps1 -Port 8765`
+(add `-Background` for a hidden worker; its process ID and logs are written to
+`data/investor-demo-8765.process.json`). The launcher never terminates an existing process
+to take its port. Each launch creates a fresh isolated session database and policy
+snapshot under `data/investor-demo/<session-id>/`. The old `/console/` URL redirects to `/manager/`.
 
-For a hidden background server on Windows:
+The terminal prints four seeded borrower logins (application ID + PIN). They are also
+returned by `GET /demo/session` as `seeded_applicants`.
 
-```powershell
-./Start-InvestorDemo.ps1 -Port 8765 -Background
-```
+| Seeded applicant | Outcome | Shows |
+| --- | --- | --- |
+| Aarav Mehta | Auto-approved | All checks pass, default risk under the limit |
+| Diya Rao | Needs review (affordability) | **Offer new terms** finds verified smaller amount / longer tenure options |
+| Kabir Shah | Auto-rejected | Default risk above the limit |
+| Meera Iyer | Needs review (bank evidence missing) | **Ask borrower** → borrower connects bank → re-check → approve |
 
-The launcher records its process ID in `data/investor-demo-8765.process.json` and
-stdout/stderr logs beside it. It does not open a visible terminal window. To stop
-it later, use Task Manager for the recorded Python process or `Stop-Process -Id`
-with that still-running demo process ID. Choose a free port; the launcher never
-terminates an existing process to take its port.
+## The borrower page
 
-The browser title and product name are **Loan Intelligence**. The forest-green
-sidebar and light workspace adapt to desktop/tablet/mobile widths. The console has:
+1. **About you** — name, age, gender, PIN code, occupation, PAN or Aadhaar, politically exposed person.
+2. **Money** — monthly income, existing EMIs, living expenses.
+3. **Loan** — amount and tenure; EMI and the Key Fact Statement (rate, APR, fee, amount received, total cost) update live. Accepting the KFS is required.
+4. **Bank** — consent + **Connect bank** (Account Aggregator style). In the demo this creates
+   signed synthetic statements that mirror the declared figures.
 
-- Overview metrics, session activity, recent applications and model/control health.
-- Editable loan applications, live EMI/disposable-income estimates and four
-  repeatable synthetic scenarios.
-- An application detail view with every decision check, cash-flow stresses, cited
-  sources, monitoring provenance and borrower explanations.
-- A review queue with claim, information request, justified accept/override,
-  corrected-evidence re-evaluation, release and supervisor takeover.
-- Verified amount/tenure recourse, conditional costs and remaining requirements.
-- Feature/prediction drift, subgroup rates/denominators, latched alerts, resolution
-  forms and full reference/report provenance.
-- Decision JSON, technical memo and workspace snapshot downloads.
+Submitting shows an **application ID and PIN**. The status screen shows Submitted → Checking →
+Decision and one of: Approved, Not approved (with the reason), Under review, More information
+needed (the manager's message plus an update form), or a New offer (accept/decline).
+
+In the demo the credit score and KYC result come from `demo/identity.py`: the same ID number
+always gets the same synthetic score (620 to 850, the model's training range). Real deployments must plug in bureau, KYC and
+Account Aggregator providers; until they do, applications go to manual review and **Connect
+bank** reports that bank connection isn't set up. Evidence is never invented.
+
+## The Loan Manager page
+
+- **Tiles**: Applied, In process (waiting on the borrower), Auto-approved, Auto-rejected, Needs
+  review, You approved, You rejected. Click a tile to filter.
+- **Why rejected / Why in review**: counts by reason.
+- **Applications**: tabs All · Needs review · Auto-approved · Rejected · Waiting on borrower.
+  The page refreshes every 5 seconds.
+- **Application drawer**: key numbers, every check (✓ / ✕ / not reached), timeline and applicant
+  details. For cases that need a decision: **Approve**, **Reject** (reason + optional note),
+  **Ask borrower** and **Offer new terms**. Auto-decided cases are view-only. Approval is refused
+  while required checks are failing — ask the borrower or send an offer instead.
+- **Model health**: the top badge shows *Automation running* or *Automation paused*. When paused,
+  a banner lists what drifted and how many applications are held; **Resume** records what was
+  checked and a reference, resolves the alerts (only if a clean report exists) and re-checks
+  the held applications. The demo adds **Simulate drift** and **Simulate recovery**.
+- **Demo monitoring settings**: the model's reference is the 2020 validation period, limited to
+  applicants who pass the lending rules and stress tests (the same population the model scores),
+  and the synthetic training data is priced at the product's fixed rate. Drift is measured over
+  the latest 200 applications and needs at least 150 scored ones. With the earlier 80-application
+  window, unchanged data raised a false drift alarm about 30% of the time; now it is under 0.5%,
+  while the simulated drift is still detected clearly.
+
+One Loan Manager identity holds the reviewer, supervisor and auditor roles; the backend's case
+claiming happens automatically. Multi-manager queues are intentionally out of scope for now.
 
 ## A five-minute walkthrough
 
-1. **Overview.** Three seeded applications demonstrate an approval, cash-flow review
-   and model-threshold rejection. These are actual calls through signed evidence
-   import and the authoritative decision/audit API. Explain that session application
-   metrics are separate from the manufactured historical monitoring cohort.
-2. **New application → Healthy application.** Change principal or tenure and watch
-   form estimates update. Evaluate and inspect the committed decision, evidence,
-   four affordability scenarios and borrower explanation. Download its memo.
-3. **Cash-flow shortfall / Missing evidence.** Demonstrate why a strong credit score
-   alone is insufficient. Missing evidence or affordability concerns create manual
-   review, not a fabricated model outcome. The model-caution preset demonstrates a
-   threshold rejection after all mandatory checks pass.
-4. **Review queue.** Open a case, claim it, record a justification and evidence
-   reference. Request information or re-evaluate corrected evidence. Accept only
-   after the mandatory checks pass. Claim first before re-evaluation; keep the
-   borrower subject ID bound to the same case.
-5. **Model monitoring → Simulate a shifted cohort.** A manufactured replay creates
-   drift/prediction alerts. Inspect the model/product hold and new review events;
-   new applicants in the affected cohort receive review regardless of subgroup.
-6. **Replay a recovery cohort.** A new clean monitoring window does not erase
-   history or dismiss alerts. Resolve each alert using its latest clean report,
-   a meaningful investigation justification and a synthetic remediation reference.
-   Re-evaluate held cases before approving; do not imply that resolution grants loans.
+1. **Manager page** — four seeded applicants, the tiles and the two reason charts.
+2. **Borrower page → Apply** — fill the four steps with fictional details and connect the bank.
+   Submit, note the ID and PIN, and see the result. The manager dashboard updates within 5 seconds.
+3. **Meera Iyer** — open her case, **Ask borrower** to connect her bank. On the borrower page,
+   check her status with her ID and PIN, connect the bank and send the update. Back on the
+   manager page she now shows *Recommended for approval*; approve her.
+4. **Diya Rao** — **Offer new terms**, pick an option and send it. Accept it on the borrower page;
+   the application is re-checked and comes back to you to approve.
+5. **Simulate drift** — automation pauses and affected applications are held. **Simulate
+   recovery**, then **Resume** with a note and reference; held applications are re-checked.
 
-All demo users, borrower names, provider statements, consent receipts, source
-citations and portfolio samples are manufactured. The score comes from an actually fitted logistic-regression model with separately
-fitted sigmoid calibration, trained through the time-split pipeline on 8,000
-simulated default outcomes. The untouched later synthetic test must pass configured
-constraints before packaging. The demo approves only when PD is at or below its
-validation-selected limit and all mandatory checks pass. This is **not** validation
-on real credit or repayment outcomes. The deterministic soft-policy adapter remains
-a fixture. Each launch retains its input, reports and packaged release in the
-session directory. Startup includes training and validation.
-Records carry `data_mode=SYNTHETIC_DEMO`; the UI labels this mode prominently.
-No regulatory approval, RBI certification, real financial performance, production
-readiness or investment return is asserted by these examples.
+All borrowers, statements, consent receipts, policies, scores and portfolio samples are
+manufactured. The score comes from a fitted logistic-regression model with separately fitted
+sigmoid calibration, trained on 8,000 simulated default outcomes, and is **not** validated on
+real repayment data. Records carry `data_mode=SYNTHETIC_DEMO` and both pages label the mode.
+No regulatory approval, RBI certification, real financial performance or production readiness
+is asserted.
 
-The runner disables `.env` loading, removes external database/provider credentials,
-creates fresh local signing/bearer secrets, and binds only to loopback. It never
-imports demo routes into the production API. Keep it local: it provides an automatic
-synthetic session credential and is not a public authentication service. The
-`/demo/prepare` endpoint signs local manufactured receipts/statements server-side;
-signing secrets never reach the browser. Historical replay samples are explicitly
-labelled synthetic and separate from live API applications. No external fonts,
-images or CDN scripts are needed by the console.
+The runner disables `.env` loading, removes external database/provider credentials, creates
+fresh local signing/bearer secrets and binds only to loopback. Keep it local: the manager page
+receives an automatic synthetic session credential. No external fonts, images or CDN scripts
+are used.
 
-## Connect the real API
+## Real API mode
 
-Run the normal API and open `/console/`. Demo sessions/routes are absent. Use
-**Workspace settings** to enter an API URL and an authorized bearer credential.
-Credentials stay in tab memory, never localStorage. The normal API's CORS/host
-configuration must permit the console origin for a remote connection. Use HTTPS
-for remote APIs. Queue inspection needs reviewer/supervisor/auditor permissions;
-application submission also needs integrator permission. Separate operator and
-service identities in a real deployment.
-
-Normal mode requires actual imported borrower/statement evidence and explicit
-KYC/KFS/PEP assertions. It never creates synthetic bank data or defaults those
-assertions for real applications. Configure reviewed policy/cash-flow/monitoring
-bindings, model references and the trusted provider bridge as described in the
-other guides. The UI displays a bounded set of loaded cases; portfolio totals and
-loaded-page approval/capital figures are labelled accordingly. This is an operator
-console, not a borrower consent portal or identity-provisioning system.
+Run the normal API (`uvicorn api.app:app`) and open `/apply/` and `/manager/`. Demo routes are
+absent. Set `APPLICANT_TENANT_ID` to open the borrower page for one lender tenant (unset = the
+page shows that applications are closed). The manager page asks for an access key: a bearer
+credential from `LOAN_API_IDENTITIES` holding at least the `supervisor` role (give the loan
+manager `reviewer`, `supervisor` and `auditor`). The key stays in page memory only.
+Bureau, KYC and Account Aggregator adapters are plugged in through `api.portal.Connectors`
+on `app.state.applicant_connectors`. Borrower PINs are stored as salted PBKDF2 hashes and only
+the last four ID digits are kept.
 
 ## Reproducible end-to-end check
 
@@ -117,17 +115,31 @@ python -m demo.smoke --url http://127.0.0.1:8765
 ```
 
 This script refuses non-loopback/non-demo targets. It exercises all four scenarios,
-idempotent replays, human review, verified recourse, drift holds, evidenced recovery
-and re-evaluation using the real APIs. It changes synthetic session data, so restart
+idempotent replays, human review, verified recourse, drift holds, evidenced recovery,
+re-evaluation and a borrower → loan manager round trip (apply, ask, update, approve) using
+the real APIs. It changes synthetic session data, so restart
 the demo afterward for a clean investor presentation. Automated unit/API tests are
-in `tests/test_pd_serving.py` and `tests/test_monitoring.py`, with training checks
-in `tests/test_real_training.py`.
+in `tests/test_pd_serving.py`, `tests/test_monitoring.py` and `tests/test_portal.py`,
+with training checks in `tests/test_real_training.py`.
 
+
+## Applicant scenario matrix
+
+```powershell
+python -m demo.scenarios --url http://127.0.0.1:8765
+```
+
+Sends 32 applicant profiles (credit bands, affordability, income levels, missing or
+mismatched bank evidence, PAN/Aadhaar, PEP, occupation, age, gender and combined cases)
+through the borrower page API and writes [scenario-results.md](scenario-results.md) and a
+JSON copy. For every applicant it records the actual outcome, the check that stopped
+automation and the applicant's own outcome with any cohort-wide drift hold set aside. Run it
+on a fresh demo; it changes session data.
 
 ## Hosted investor demo on Render
 
 `render.yaml` defines a separate **loan-intelligence-demo** Python web service from
-branch **Main**, with the frontend at `/console/`. Build with
+branch **Main**, with the pages at `/apply/` and `/manager/`. Build with
 `pip install -r requirements-demo.txt` and start with `python -m demo.hosted`.
 `LOAN_HOSTED_DEMO=true` explicitly opts into a public synthetic demo. Render supplies
 `RENDER_EXTERNAL_HOSTNAME` and `PORT`; the server trusts that exact hostname, binds

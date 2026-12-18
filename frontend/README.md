@@ -1,20 +1,11 @@
-# Frontend Pivot to Streamlit
+# Frontend
 
-This directory originally contained React/TypeScript scaffolding but we have
-pivoted to Streamlit for rapid, high-impact UI development.
+Two pages, plain HTML, CSS and JavaScript with no build step:
 
-## Files
-- `streamlit_app.py` - Main interactive loan evaluation dashboard
-- `components/` - Removed empty scaffolding (now integrated into Streamlit)
-- `dashboard/` - Removed empty scaffolding (now integrated into Streamlit)
+- `apply/` — borrower page, served at `/apply/`.
+- `manager/` — Loan Manager page, served at `/manager/`.
+- `shared/base.css` — shared styles, served at `/assets/base.css`.
 
-## Usage
-```bash
-streamlit run frontend/streamlit_app.py
-```
-
-The Streamlit app provides:
-- Interactive loan application forms
-- Real-time API integration with FastAPI backend
-- Professional multi-tab results display
-- Compliance checking and explainable AI visualization
+The isolated synthetic demo (`python -m demo.run --port 8765`) serves both pages with
+seeded applicants. See [the investor demo guide](../docs/investor-demo.md)
+and [human review](../docs/human-review.md).

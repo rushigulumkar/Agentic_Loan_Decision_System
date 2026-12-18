@@ -1,7 +1,7 @@
 # ==============================================================================
 # AGENTIC LOAN DECISION SYSTEM — PYTHON DEPENDENCIES
 # Target: Python 3.11  (pinned in runtime.txt)
-# Stack:  Render + Neon + Chroma Cloud + HF Hub + Groq
+# Stack:  Render + Neon + Chroma Cloud + Groq
 # ==============================================================================
 
 # ── Core ML & Data Processing ──────────────────────────────────────────────
@@ -18,12 +18,6 @@ pydantic>=2.5.0
 httpx>=0.25.0
 requests>=2.28.0
 python-multipart>=0.0.6
-
-# ── UI — Streamlit runs separately on Streamlit Community Cloud ────────────
-# DO NOT install streamlit on the Render API server — it consumes ~200 MB.
-# The frontend (frontend/streamlit_app_cloud.py) is deployed independently.
-# streamlit>=1.28.0   # only needed locally or on Streamlit Cloud
-plotly>=5.17.0        # used by Streamlit frontend, harmless to install
 
 # ── Database — Neon.tech Serverless Postgres ───────────────────────────────
 sqlalchemy>=2.0.0
@@ -45,16 +39,6 @@ chromadb>=1.0.0                # CloudClient API requires 1.x
 # Chroma's built-in ONNX embedder (onnxruntime) is used instead.
 # sentence-transformers>=2.2.0
 pypdf>=3.17.0
-
-# ── Model Storage — Hugging Face Hub ───────────────────────────────────────
-huggingface_hub>=0.20.0
-
-# ── Explainable AI ─────────────────────────────────────────────────────────
-# shap and lime are heavy (pull in numba, scikit-image, matplotlib).
-# On Render free tier we use the CoeffExplainer (no shap import needed at runtime)
-# and skip LIME. Uncomment if you upgrade to a paid Render instance.
-# shap>=0.43.0
-# lime>=0.2.0
 
 # ── Fallback LLMs (optional — system works with Groq alone) ────────────────
 # openai>=1.0.0      # uncomment if you want OpenAI fallback

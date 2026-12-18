@@ -240,3 +240,29 @@ class PDDeploymentEvent(Base):
     result = Column(JSON, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     __table_args__ = (UniqueConstraint("tenant_id", "request_id", name="uq_pd_deployment_request"),)
+
+
+class ApplicantFile(Base):
+    """Borrower-portal access and messages; never stores the full identity number."""
+    __tablename__ = "applicant_files"
+    application_id = Column(String(64), primary_key=True)
+    tenant_id = Column(String(128), nullable=False, index=True)
+    pin_hash = Column(String(256), nullable=False)
+    applicant_name = Column(String(200), nullable=False)
+    id_type = Column(String(16), nullable=False)
+    id_last4 = Column(String(4), nullable=False)
+    message = Column(Text, nullable=True)
+    message_at = Column(DateTime, nullable=True)
+    offer = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class ApplicantBankLink(Base):
+    """One-time handle for bank evidence fetched under the borrower's consent."""
+    __tablename__ = "applicant_bank_links"
+    id = Column(String(64), primary_key=True)
+    tenant_id = Column(String(128), nullable=False, index=True)
+    subject_id = Column(String(128), nullable=False)
+    evidence_id = Column(String(128), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    used_at = Column(DateTime, nullable=True)

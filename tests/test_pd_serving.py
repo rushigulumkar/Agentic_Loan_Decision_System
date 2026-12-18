@@ -156,7 +156,10 @@ def test_current_approval_classifier_cannot_be_used_as_pd_release(calibrated_rel
     with pytest.raises(ValueError,match="Synthetic"):
         read_release(release.release_id,data_mode="LIVE")
     with pytest.raises(ValueError):read_release("../models/loan_approval_model_xgb.joblib",data_mode="SYNTHETIC_DEMO")
-    with pytest.raises(ValueError):pd_service._bundle((ROOT/"models/loan_approval_model_xgb.joblib").read_bytes())
+    import io,joblib
+    from sklearn.linear_model import LogisticRegression
+    classifier=io.BytesIO();joblib.dump(LogisticRegression().fit([[0],[1]],[0,1]),classifier)
+    with pytest.raises(ValueError):pd_service._bundle(classifier.getvalue())
 
 
 def test_activation_rejects_synthetic_release_in_live_mode(pd_app,monkeypatch):

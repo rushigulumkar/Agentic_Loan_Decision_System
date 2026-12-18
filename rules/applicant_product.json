@@ -1,0 +1,12 @@
+{
+  "version": "2026-12-18.1",
+  "loan_type": "personal",
+  "interest_type": "Fixed",
+  "interest_rate_annual_pct": 12.0,
+  "processing_fee_pct": 1.0,
+  "other_charges_inr": 0,
+  "minimum_amount_inr": 50000,
+  "maximum_amount_inr": 800000,
+  "amount_step_inr": 10000,
+  "tenure_options_months": [12, 24, 36, 48, 60]
+}

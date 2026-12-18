@@ -8,15 +8,25 @@ from pipeline.train_real import train_run,evaluate_run
 from pipeline.release_pd import build_release
 
 
+def product_rate():
+    """The borrower page's fixed product rate; training uses the same pricing it will score."""
+    product=Path(__file__).resolve().parents[1]/"rules"/"applicant_product.json"
+    return float(json.loads(product.read_text(encoding="utf-8"))["interest_rate_annual_pct"])
+
+
 def generate(directory,*,rows_per_partition=2000,seed=731):
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
+    fixed_rate=product_rate()
     rng=np.random.RandomState(seed);records=[]
     dates=["2016-01-01","2018-01-01","2020-01-01","2022-01-01"]
     for partition,start in enumerate(dates):
         for i in range(rows_per_partition):
-            income=float(rng.uniform(45000,180000));amount=float(rng.uniform(50000,800000))
-            tenure=int(rng.choice([12,24,36,48,60]));rate=float(rng.uniform(8,20))
-            bureau=int(rng.randint(620,851));debt=float(rng.uniform(0,.2)*income)
+            # Amounts follow the product's INR 10,000 steps (50,000 to 800,000 inclusive).
+            income=float(rng.uniform(45000,180000));amount=float(round(rng.uniform(50000,800000)/10000)*10000)
+            # Priced at the product's fixed rate; the draw is kept so every other value is unchanged.
+            tenure=int(rng.choice([12,24,36,48,60]));rng.uniform(8,20);rate=fixed_rate
+            # About one borrower in five has no existing EMIs.
+            bureau=int(rng.randint(620,851));debt=float(max(0.0,rng.uniform(-.05,.2))*income)
             living=float(max(12000,rng.uniform(.15,.35)*income))
             monthly=rate/1200;emi=amount*monthly/-math.expm1(-tenure*math.log1p(monthly))
             foir=(debt+emi)/income*100

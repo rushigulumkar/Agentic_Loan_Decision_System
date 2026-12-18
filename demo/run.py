@@ -26,7 +26,7 @@ def configure(*,hosted=False):
     token=secrets.token_urlsafe(32);provider_key=secrets.token_urlsafe(48)
     os.environ.update(ENVIRONMENT="production" if hosted else "development",SQLITE_PATH=str(session/"demo.db"),
         POLICY_LENDER_ID="synthetic-demo-lender",POLICY_LENDER_TYPE="NBFC",POLICY_JURISDICTION="IN",
-        POLICY_SNAPSHOT_PATH=str(session/"policy.json"),CASHFLOW_PROVIDER_KEYS=json.dumps({"synthetic-demo-provider":provider_key}),
+        POLICY_SNAPSHOT_PATH=str(session/"policy.json"),APPLICANT_TENANT_ID="synthetic-investor-demo",CASHFLOW_PROVIDER_KEYS=json.dumps({"synthetic-demo-provider":provider_key}),
         CORS_ORIGINS="",LOAN_API_IDENTITIES=json.dumps([{"token_sha256":hashlib.sha256(token.encode()).hexdigest(),
             "user_id":"investor-demo-operator","tenant_id":"synthetic-investor-demo",
             "roles":["integrator","reviewer","supervisor","auditor"]}]))
@@ -38,9 +38,11 @@ def configure(*,hosted=False):
     from pipeline.synthetic_pd import build_demo_release
     release,release_checksum,reference_data,validation=build_demo_release(session/"pd-training")
     from monitoring.contracts import MonitorPolicy
-    policy=MonitorPolicy(version="SYNTHETIC-DEMO-1",minimum_reference=40,minimum_window=30,minimum_group=10,
+    # Drift needs at least 150 scored applications (window of 200): with 80, unchanged data
+    # raised a false drift alarm about 30% of the time; at 150-200 it is under 0.5%.
+    policy=MonitorPolicy(version="SYNTHETIC-DEMO-1",minimum_reference=40,minimum_window=150,minimum_group=10,
         numeric_features=tuple(f["name"] for f in release.feature_specs),
-        minimum_outcomes=10,maximum_window=80,refresh_every=20,group_dimensions=("gender",),
+        minimum_outcomes=10,maximum_window=200,refresh_every=20,group_dimensions=("gender",),
         review_out_of_range=True,outcome_horizon_months=release.outcome_definition.horizon_months,
         outcome_dpd_threshold=release.outcome_definition.dpd_threshold)
     from rules.policy_evidence import Citation,Binding,Snapshot,digest
@@ -80,7 +82,7 @@ def main():
     context=configure()
     from demo.server import create_app
     import uvicorn
-    print(f"Loan Intelligence · synthetic investor demo: http://127.0.0.1:{args.port}/console/")
+    print(f"Loan Intelligence · synthetic demo  Borrower: http://127.0.0.1:{args.port}/apply/  Manager: http://127.0.0.1:{args.port}/manager/")
     print("Fresh isolated session; no bank connection or production credentials are used.")
     uvicorn.run(create_app(context),host="127.0.0.1",port=args.port,log_level="warning")
 
