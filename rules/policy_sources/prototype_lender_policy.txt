@@ -1,0 +1,3 @@
+Prototype policy only. Not an RBI regulation or an approved lender policy.
+Personal loans: minimum bureau score 720; maximum FOIR 50 percent.
+Prototype AML handling: PEP applications require manual review under the configured decline flag.

@@ -1,0 +1,17 @@
+{
+  "version": "2026-12-16.1",
+  "maximum_evaluations": 12,
+  "maximum_options": 6,
+  "products": {
+    "personal": {
+      "minimum_amount_inr": 10000,
+      "maximum_tenure_months": 60,
+      "tenure_extensions": [0, 12, 24],
+      "maximum_age_at_maturity": 65,
+      "maximum_foir_pct": 50,
+      "minimum_monthly_surplus_inr": 10000,
+      "amount_step_inr": 1000,
+      "maximum_debt_quote_age_days": 14
+    }
+  }
+}

@@ -23,6 +23,10 @@ import os
 import logging
 from contextlib import asynccontextmanager
 from typing import Dict, Any
+from dotenv import load_dotenv
+
+# Load local configuration once; never replace environment-provided credentials.
+load_dotenv(override=False)
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -51,14 +55,14 @@ async def lifespan(app: FastAPI):
     Everything else (HF model download, Chroma, LLM) is lazy-loaded on the
     first /evaluate request.  This keeps the 512 MB Render free-tier happy.
     """
-    logger.info("🚀 Starting Agentic Loan Decision API (lazy-load mode)")
+    logger.info("🚀 Starting Loan Intelligence API (lazy-load mode)")
 
     # ── DB tables only — fast, no network except Neon TCP handshake ──────
     try:
         from utils.db_utils import init_db
         init_db()
         app.state.db_status = "healthy"
-        logger.info("✅ Neon tables initialised")
+        logger.info("✅ Decision database tables initialised")
     except Exception as exc:
         app.state.db_status = f"error: {exc}"
         logger.error("❌ DB init failed: %s", exc)
@@ -70,7 +74,7 @@ async def lifespan(app: FastAPI):
     logger.info("✅ API ready (models will load on first /evaluate call)")
     yield
 
-    logger.info("🛑 Shutting down Agentic Loan Decision API")
+    logger.info("🛑 Shutting down Loan Intelligence API")
 
 
 # ---------------------------------------------------------------------------
@@ -88,10 +92,10 @@ def _parse_allowed_hosts() -> list:
 IS_PRODUCTION = os.getenv("ENVIRONMENT", "development").lower() == "production"
 
 app = FastAPI(
-    title       = "Agentic Loan Decision API",
+    title       = "Loan Intelligence API",
     description = (
-        "Production-grade loan approval system with AI agents, "
-        "RBI regulatory compliance, and explainable decisions.\n\n"
+        "Evidence-backed loan assessment with human review, "
+        "fairness and drift monitoring, and explainable decisions.\n\n"
         "Backend: Render · DB: Neon Postgres · VectorDB: Chroma Cloud · "
         "LLM: Groq (Llama 3.1) · Models: HuggingFace Hub"
     ),
@@ -122,6 +126,21 @@ if IS_PRODUCTION:
 # ---------------------------------------------------------------------------
 from api.routes.evaluate import router as evaluate_router   # noqa: E402
 app.include_router(evaluate_router, prefix="/api/v1", tags=["Loan Evaluation"])
+from api.routes.reviews import router as review_router
+app.include_router(review_router, prefix="/api/v1", tags=["Human Review"])
+from api.routes.recourse import router as recourse_router
+app.include_router(recourse_router, prefix="/api/v1", tags=["Borrower Recourse"])
+from api.routes.cashflow import router as cashflow_router
+app.include_router(cashflow_router, prefix="/api/v1", tags=["Consented Cash Flow"])
+from api.routes.monitoring import router as monitoring_router
+app.include_router(monitoring_router, prefix="/api/v1", tags=["Model Monitoring"])
+from api.routes.models import router as models_router
+app.include_router(models_router, prefix="/api/v1", tags=["Calibrated PD Models"])
+
+# The dashboard has no embedded credentials or production demo bypass.
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+app.mount("/console", StaticFiles(directory=Path(__file__).resolve().parents[1]/"frontend/investor",html=True),name="investor-console")
 
 # ---------------------------------------------------------------------------
 # Health & status endpoints
@@ -130,7 +149,7 @@ app.include_router(evaluate_router, prefix="/api/v1", tags=["Loan Evaluation"])
 @app.get("/", tags=["Meta"])
 async def root():
     return {
-        "service":       "Agentic Loan Decision API",
+        "service":       "Loan Intelligence API",
         "version":       "2.0.0",
         "environment":   os.getenv("ENVIRONMENT", "development"),
         "docs":          "/docs",
@@ -140,63 +159,41 @@ async def root():
 
 @app.get("/health", tags=["Meta"])
 async def health_check(request: Request) -> Dict[str, Any]:
-    """
-    Health check anchored to the actual /evaluate dependency chain.
+    """Global component readiness for calibrated PD serving; tenant controls are checked per assessment.
 
-    A component is "healthy" only if it can fulfil its role in
-    evaluate_application(). The overall status is HTTP 200 only when
-    every REQUIRED component is healthy; otherwise HTTP 503.
-
-    Required for /evaluate:
-      - models       : preprocessor.joblib + loan_approval_model.joblib +
-                       shap_explainer.joblib + lime_explainer.joblib
-      - database     : Neon Postgres (audit log)
-      - llm          : Groq (or MockLLM fallback)
-
-    Optional (degrades gracefully):
-      - vector_store : Chroma Cloud / local (RAG soft compliance)
+    Legacy approval-model and explainer files cannot establish model readiness.
+    Public health responses contain no tenant lending statistics.
     """
 
-    # ── 1. Models — check artefacts on disk (no loading into RAM) ────────
+    # Health checks the active calibrated PD registry, never legacy approval artifacts.
     try:
-        from utils.model_loader import check_model_health
-        mh = check_model_health()
-        required_keys = [
-            "preprocessor.joblib",
-            "explainer/shap_explainer.joblib",
-            "explainer/lime_explainer.joblib",
-        ]
-        has_model = (
-            mh.get("artefacts", {}).get("loan_approval_model_xgb.joblib", {}).get("present", False)
-            or mh.get("artefacts", {}).get("loan_approval_model.joblib", {}).get("present", False)
-        )
-        missing = [k for k in required_keys
-                   if not mh.get("artefacts", {}).get(k, {}).get("present", False)]
-        if not has_model:
-            missing.append("loan_approval_model_xgb.joblib")
-        model_health = {
-            "status":  "degraded" if missing else "healthy",
-            "missing": missing,
-            "hf_repo": mh.get("hf_repo", "local"),
-        }
-    except Exception as exc:
-        model_health = {"status": "error", "error": str(exc)}
+        from utils.db_utils import SessionLocal
+        from utils.review_models import PDDeployment
+        from serving.service import read_release
+        with SessionLocal() as model_db:
+            scopes=model_db.query(PDDeployment).all()
+            valid=0
+            for scope in scopes:
+                read_release(scope.release_id,expected_checksum=scope.release_sha256,
+                    data_mode=getattr(request.app.state,"data_mode","LIVE"))
+                valid+=1
+        model_health={"status":"healthy" if valid else "degraded","score_semantics":"DEFAULT_PROBABILITY",
+            "configured_scopes":valid,"note":"Individual tenants/products also require applicable policy and monitoring evidence."}
+    except Exception:
+        model_health={"status":"degraded","score_semantics":"DEFAULT_PROBABILITY",
+            "note":"An active calibrated PD release is unavailable, invalid or expired."}
 
     # ── 2. Database ───────────────────────────────────────────────────────
     try:
-        from utils.db_utils import SessionLocal, get_decision_stats
-        _db = SessionLocal()
-        stats = get_decision_stats(_db)
-        _db.close()
-        db_health = {
-            "status": "healthy",
-            "backend": "neon" if "neon.tech" in os.getenv("DATABASE_URL", "") else "sqlite",
-            "stats":   stats,
-        }
+        from utils.db_utils import SessionLocal
+        from sqlalchemy import text
+        with SessionLocal() as _db:
+            _db.execute(text("SELECT 1"))
+        db_health={"status":"healthy","backend":"postgresql" if os.getenv("DATABASE_URL","").startswith("postgresql") else "sqlite"}
     except Exception as exc:
         db_health = {"status": "error", "error": str(exc)}
 
-    # ── 3. LLM — use cached startup state, skip live API call ──────────────
+    # ── 3. LLM — inspect configuration without a live call ─────────────────
     try:
         from utils.llm_utility import get_llm_provider, LLMProvider
         provider = get_llm_provider()
@@ -212,6 +209,9 @@ async def health_check(request: Request) -> Dict[str, Any]:
             llm_health["note"]   = "No LLM API key configured — using MockLLM"
     except Exception as exc:
         llm_health = {"status": "error", "provider": "unknown", "error": str(exc)}
+
+    if getattr(request.app.state,"data_mode","LIVE")=="SYNTHETIC_DEMO":
+        llm_health={"status":"healthy","provider":"synthetic-policy-fixture","note":"Isolated demo adapter; no regulatory certification or external LLM is claimed."}
 
     # ── 4. Vector store — optional, degrades gracefully ──────────────────
     try:

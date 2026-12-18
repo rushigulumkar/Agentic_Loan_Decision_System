@@ -21,10 +21,7 @@ from agents.xai_agent import (
     FEATURE_METADATA,
     _fmt_currency,
     _fmt_pct,
-    _generate_user_explanation,
-    _generate_regulator_explanation,
     explain_short_circuit_rejection,
-    preprocess,
     explain_prediction,
 )
 from agents.orchestrator import LoanDecisionOrchestrator
@@ -112,9 +109,6 @@ class TestXAIAgent:
         for f_key, meta in FEATURE_METADATA.items():
             assert "name" in meta, f"{f_key} missing name"
             assert "category" in meta, f"{f_key} missing category"
-            assert "fmt" in meta, f"{f_key} missing fmt formatter"
-            assert "pos" in meta, f"{f_key} missing pos impact description"
-            assert "neg" in meta, f"{f_key} missing neg impact description"
 
     def test_formatters(self):
         assert _fmt_currency(150000) == "₹1.50 L"
@@ -123,64 +117,9 @@ class TestXAIAgent:
         assert _fmt_pct(23.18) == "23.2%"
         assert _fmt_pct(0.70) == "70.0%"
 
-    def test_user_explanation_structure_approved(self):
-        applicant = {
-            "loan_type": "housing",
-            "bureau_score": 790,
-            "foir_total_obligations_pct": 23.18,
-            "monthly_income_inr": 150000,
-            "existing_monthly_obligations_inr": 15000,
-            "proposed_emi_inr": 31000,
-            "requested_amount_inr": 3500000,
-            "ltv_ratio": 0.70,
-            "apr_pct": 9.2,
-        }
-        text = _generate_user_explanation(
-            decision="approved",
-            applicant=applicant,
-            top_shap=[],
-            p_approve=0.998,
-            threshold=0.555
-        )
-        assert "APPLICATION STATUS: APPROVED" in text
-        assert "DIRECT DECISION FACTORS" in text
-        assert "ACTIONABLE NEXT STEPS" in text
-        assert "Credit Bureau Score (790" in text
-        assert "Debt-to-Income Ratio (23.18%" in text
-
-    def test_user_explanation_structure_rejected(self):
-        applicant = {
-            "loan_type": "personal",
-            "bureau_score": 645,
-            "foir_total_obligations_pct": 66.12,
-            "monthly_income_inr": 350000,
-            "existing_monthly_obligations_inr": 190000,
-            "proposed_emi_inr": 41800,
-            "requested_amount_inr": 4000000,
-            "ltv_ratio": 0.89,
-        }
-        text = _generate_user_explanation(
-            decision="rejected",
-            applicant=applicant,
-            top_shap=[],
-            p_approve=0.12,
-            threshold=0.555
-        )
-        assert "APPLICATION STATUS: REJECTED" in text
-        assert "DIRECT DECISION FACTORS" in text
-        assert "ACTIONABLE REMEDIATION ROADMAP" in text
-
-    def test_regulator_explanation_structure(self):
-        applicant = {"application_id": "TEST-APP-001", "bureau_score": 750, "foir_total_obligations_pct": 32.0}
-        raw_data = {"p_approve": 0.89, "model_used": "XGBoost Loan Classifier", "shap_top_features": []}
-        compliance = {"compliance_score": 1.0, "hard_violations": [], "soft_violations": []}
-        risk = {"risk_score_10": 2.8, "grade": "A"}
-
-        memo = _generate_regulator_explanation("approved", applicant, raw_data, compliance, risk)
-        assert "REGULATORY COMPLIANCE & UNDERWRITING AUDIT MEMORANDUM" in memo
-        assert "STATUTORY GUARDRAIL VERIFICATION MATRIX" in memo
-        assert "QUANTITATIVE MODEL INFERENCE & SHAP ATTRIBUTION" in memo
-        assert "EXPLAINABILITY & FAIR LENDING AUDIT ATTESTATION" in memo
+    def test_explanation_requires_authoritative_record(self):
+        with pytest.raises(ValueError, match="authoritative decision_record"):
+            explain_prediction(np.zeros((1, 25)), {}, {}, {})
 
     def test_short_circuit_explainability(self):
         applicant = {
@@ -206,7 +145,9 @@ class TestXAIAgent:
         assert "user_explanation" in res
         assert "regulator_explanation" in res
         assert "raw_data" in res
-        assert len(res["raw_data"]["shap_top_features"]) > 0
+        assert res["raw_data"]["decision"] == "REVIEW_REQUIRED"
+        assert res["raw_data"]["shap_top_features"] == []
+        assert res["raw_data"]["p_approve"] is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

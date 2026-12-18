@@ -2,9 +2,9 @@ name: Deploy Agentic Loan Decision System
 
 on:
   push:
-    branches: [ main, production ]
+    branches: [ Main, main, production ]
   pull_request:
-    branches: [ main ]
+    branches: [ Main, main ]
 
 jobs:
   test:
@@ -25,7 +25,7 @@ jobs:
         
     - name: Run tests
       run: |
-        python -m pytest tests/test_rule_engine.py tests/test_risk_agent.py tests/test_agents.py tests/test_integration.py -v
+        python -m pytest tests/test_rule_engine.py tests/test_risk_agent.py tests/test_agents.py tests/test_integration.py tests/test_api.py tests/test_authoritative_decision.py tests/test_real_training.py tests/test_policy_evidence.py tests/test_review_workflow.py tests/test_recourse.py tests/test_cashflow.py tests/test_monitoring.py tests/test_pd_serving.py -v
         
     - name: Test API health
       run: |

@@ -43,7 +43,9 @@ def _build_engine():
       2. pg8000     — pure-Python fallback, no DLL, works everywhere
     SQLite is used when DATABASE_URL is empty (local dev without any keys).
     """
-    if DATABASE_URL and ("neon.tech" in DATABASE_URL or DATABASE_URL.startswith("postgresql")):
+    if DATABASE_URL and not DATABASE_URL.startswith("postgresql"):
+        raise ValueError("Unsupported DATABASE_URL; use PostgreSQL or an explicit SQLITE_PATH")
+    if DATABASE_URL and DATABASE_URL.startswith("postgresql"):
         import ssl as _ssl
         from urllib.parse import urlparse, urlencode, parse_qs, urlunparse
 
@@ -79,9 +81,11 @@ def _build_engine():
             except Exception as exc:
                 logger.debug("Driver %s failed: %s", driver, exc)
 
-        logger.warning("⚠️  All Postgres drivers failed — using SQLite fallback")
+        raise RuntimeError("Configured audit database unavailable; refusing a different persistence backend")
 
     # Local fallback — SQLite (zero dependencies)
+    if os.getenv("ENVIRONMENT", "development").lower() == "production" and not os.getenv("SQLITE_PATH"):
+        raise RuntimeError("Production requires a configured audit database")
     sqlite_path = os.getenv("SQLITE_PATH", "./data/local_loan_decisions.db")
     os.makedirs(os.path.dirname(sqlite_path), exist_ok=True)
     logger.warning("💾 Using SQLite fallback at %s", sqlite_path)
@@ -178,8 +182,14 @@ def init_db() -> None:
     Create all tables if they don't exist.
     Safe to call on every API startup (idempotent).
     """
+    from utils import review_models  # register additive workflow tables
     try:
         Base.metadata.create_all(bind=engine)
+        # Additive v6 target metadata: retain old day-based outcome rows as-is.
+        from sqlalchemy import inspect, text
+        if "horizon_months" not in {c["name"] for c in inspect(engine).get_columns("monitoring_outcomes")}:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE monitoring_outcomes ADD COLUMN horizon_months INTEGER"))
         logger.info("✅ Database tables initialised (Neon / SQLite)")
     except Exception as exc:
         logger.error("❌ Failed to initialise database: %s", exc)
@@ -226,6 +236,7 @@ def log_decision(
     llm_provider: str = "groq",
     processing_ms: int = 0,
     violations: list = None,
+    commit: bool = True,
 ) -> LoanDecisionLog:
     """
     Persist one loan evaluation to Neon (or SQLite in dev).
@@ -265,8 +276,10 @@ def log_decision(
             )
             db.add(vlog)
 
-    db.commit()
-    db.refresh(entry)
+    db.flush()
+    if commit:
+        db.commit()
+        db.refresh(entry)
     return entry
 
 

@@ -7,9 +7,10 @@ Ensures type safety and validation across the entire system.
 """
 
 from typing import Dict, Any, List, Optional, Union
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from datetime import datetime
 from enum import Enum
+from agents.decision_engine import DecisionRecord
 
 
 # ============================================================================
@@ -80,8 +81,12 @@ class LoanApplicationRequest(BaseModel):
     model_config = ConfigDict(
         str_strip_whitespace=True,
         validate_assignment=True,
-        extra='allow'
+        extra='allow',
+        allow_inf_nan=False,
     )
+    borrower_subject_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    cashflow_evidence_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    essential_monthly_expenses_inr: Optional[float] = Field(default=None, ge=0, le=10_000_000, strict=True)
     
     application_id: Optional[str] = Field(
         default=None,
@@ -91,17 +96,20 @@ class LoanApplicationRequest(BaseModel):
     # ========================================================================
     # REQUIRED CORE FIELDS
     # ========================================================================
-    age_years: int = Field(
+    age_years: Optional[int] = Field(
+        default=None,
         ge=18, le=100, 
         description="Applicant age in years"
     )
     
-    bureau_score: int = Field(
+    bureau_score: Optional[int] = Field(
+        default=None,
         ge=300, le=900,
         description="Credit bureau score (300-900)"
     )
     
-    monthly_income_inr: float = Field(
+    monthly_income_inr: Optional[float] = Field(
+        default=None,
         gt=0, le=10_000_000,
         description="Monthly income in INR"
     )
@@ -116,12 +124,14 @@ class LoanApplicationRequest(BaseModel):
         description="Loan tenure in months"
     )
     
-    interest_rate_annual_pct: float = Field(
+    interest_rate_annual_pct: Optional[float] = Field(
+        default=None,
         ge=0, le=50,
         description="Annual interest rate percentage"
     )
     
-    foir_total_obligations_pct: float = Field(
+    foir_total_obligations_pct: Optional[float] = Field(
+        default=None,
         ge=0, le=150,
         description="Fixed Obligation to Income Ratio percentage"
     )
@@ -153,18 +163,20 @@ class LoanApplicationRequest(BaseModel):
         description="6-digit PIN code"
     )
     
-    pep_flag: bool = Field(
-        default=False,
+    pep_flag: Optional[bool] = Field(
+        default=None,
         description="Politically Exposed Person flag"
     )
     
-    kfs_provided: bool = Field(
-        default=True,
+    kfs_provided: Optional[bool] = Field(
+        default=None,
         description="Key Fact Statement provided flag"
     )
     
-    existing_monthly_obligations_inr: float = Field(
-        default=0,
+    ovd_provided: Optional[bool] = Field(default=None, description="Caller asserts KYC evidence has been verified")
+
+    existing_monthly_obligations_inr: Optional[float] = Field(
+        default=None,
         ge=0,
         description="Existing monthly obligations in INR"
     )
@@ -225,12 +237,12 @@ class LoanApplicationRequest(BaseModel):
     )
     
     ovd_type: Optional[str] = Field(
-        default="Aadhaar",
+        default=None,
         description="OVD document type"
     )
     
     kyc_mode: Optional[str] = Field(
-        default="Video KYC",
+        default=None,
         description="KYC verification mode"
     )
 
@@ -247,6 +259,8 @@ class PolicyViolationDetail(BaseModel):
     actual_value: Union[float, int, str] = Field(description="Actual applicant value")
     severity: ViolationSeverityEnum = Field(description="Violation severity")
     message: str = Field(description="Human-readable violation message")
+    source_type: Optional[str] = None
+    evidence_ids: List[str] = Field(default_factory=list)
 
 
 class SoftViolationDetail(BaseModel):
@@ -256,16 +270,18 @@ class SoftViolationDetail(BaseModel):
     concern: str = Field(description="Policy concern identified")
     severity: ViolationSeverityEnum = Field(description="Violation severity")
     recommendation: str = Field(description="Recommended action")
+    source_type: Optional[str] = None
 
 
 class RiskAssessment(BaseModel):
     """Risk assessment results from Risk Agent."""
-    risk_score_10: float = Field(
+    model_config = ConfigDict(allow_inf_nan=False)
+    risk_score_10: Optional[float] = Field(
         ge=0, le=10,
         description="Risk score on 0-10 scale (higher = riskier)"
     )
     
-    grade: RiskGradeEnum = Field(description="Risk grade classification")
+    grade: Optional[RiskGradeEnum] = Field(description="Risk grade; null when not assessed")
     
     components: Dict[str, float] = Field(
         description="Individual risk component scores (0-1)"
@@ -287,6 +303,7 @@ class RiskAssessment(BaseModel):
 class ComplianceResult(BaseModel):
     """Compliance assessment results from Hybrid Compliance Engine."""
     is_compliant: bool = Field(description="Overall compliance status")
+    evaluation_status: str = Field(default="NOT_EVALUATED", description="Completion of required compliance checks")
     
     compliance_score: float = Field(
         ge=0, le=1,
@@ -367,6 +384,7 @@ class FinalDecisionResponse(BaseModel):
     # ========================================================================
     # CORE DECISION
     # ========================================================================
+    decision_record: DecisionRecord = Field(description="Authoritative decision and evidence outcomes")
     decision: DecisionEnum = Field(description="Final loan decision")
     
     decision_reason: str = Field(
@@ -375,8 +393,13 @@ class FinalDecisionResponse(BaseModel):
     
     confidence_score: float = Field(
         ge=0, le=1,
-        description="Overall confidence in the decision (0-1)"
+        description="Legacy field: 0.0 until a measured confidence estimator is available"
     )
+    approval_probability: Optional[float] = Field(default=None, ge=0, le=1)
+    default_probability: Optional[float] = Field(default=None, ge=0, le=1)
+    non_default_probability: Optional[float] = Field(default=None, ge=0, le=1)
+    pd_threshold: Optional[float] = Field(default=None, ge=0, le=1)
+    score_semantics: str = "DEFAULT_PROBABILITY"
     
     # ========================================================================
     # COMPONENT ASSESSMENTS
@@ -404,6 +427,35 @@ class FinalDecisionResponse(BaseModel):
     # ========================================================================
     loan_eligible: bool = Field(description="Legacy field - same as decision == APPROVED")
     selected_model: str = Field(description="ML model selected for decision")
+
+    @model_validator(mode="after")
+    def authoritative_fields_agree(self):
+        record = self.decision_record
+        if (self.decision.value != record.decision or self.loan_eligible != record.loan_eligible
+                or self.selected_model != record.model_name
+                or self.approval_probability != record.approval_probability
+                or self.default_probability != record.default_probability
+                or self.non_default_probability != record.non_default_probability
+                or self.pd_threshold != record.pd_threshold or self.score_semantics != record.score_semantics
+                or self.decision_reason != " ".join(record.reasons)
+                or self.metadata.decision_id != record.decision_id
+                or self.metadata.model_version != record.model_version
+                or self.metadata.timestamp != record.timestamp
+                or self.confidence_score != 0.0):
+            raise ValueError("Response disagrees with its authoritative decision record")
+        if self.xai_report:
+            from agents.decision_engine import render_explanations,score_probabilities
+            expected = render_explanations(record)
+            probabilities = score_probabilities(record)
+            if (self.xai_report.customer_summary != expected["user_explanation"]
+                    or self.xai_report.regulator_summary != expected["regulator_explanation"]
+                    or self.xai_report.prediction_probability != probabilities
+                    or self.xai_report.model_used != record.model_name
+                    or any(self.xai_report.shap_summary.get(key) != expected["raw_data"][key]
+                           for key in ("decision", "decision_id", "p_approve", "p_reject",
+                                       "threshold", "model_used", "decision_record","default_probability","non_default_probability","score_semantics","pd_threshold"))):
+                raise ValueError("Explanations disagree with their authoritative decision record")
+        return self
 
 
 # ============================================================================

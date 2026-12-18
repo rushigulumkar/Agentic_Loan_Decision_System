@@ -1,0 +1,6 @@
+{
+  "version": "2026-12-16.pd-v1",
+  "supported_products": ["housing", "personal", "vehicle", "gold"],
+  "score_semantics": "DEFAULT_PROBABILITY",
+  "threshold_basis": "The exact feasible PD threshold and outcome target in the activated validated release; no synthetic approval-classifier fallback"
+}

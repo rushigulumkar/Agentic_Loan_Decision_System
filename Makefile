@@ -22,7 +22,7 @@ init:
 	@python -m pip install --upgrade pip
 	@python -m pip install -r requirements.txt
 	@python pipeline/build_artifacts.py
-	@python pipeline/ingest_rag.py
+	@echo "Configure reviewed policy evidence using python -m pipeline.ingest_rag --help"
 	@echo "✅ Initialization complete!"
 
 # Start API server

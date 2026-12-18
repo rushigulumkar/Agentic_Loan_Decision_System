@@ -2,7 +2,8 @@
 """
 pipeline/train_xgboost_optimized.py
 ====================================
-End-to-end pipeline to train and optimize XGBoost on 40,000 loan applications.
+LEGACY SYNTHETIC APPROVAL EXPERIMENT — generates its own labels.
+Use python -m pipeline.train_real for real-loan outcome validation.
 
 Target Achievements:
 --------------------

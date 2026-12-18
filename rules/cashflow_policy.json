@@ -1,0 +1,13 @@
+{
+  "version":"2026-12-16.1",
+  "required_complete_months":3,
+  "maximum_statement_age_days":7,
+  "income_mismatch_tolerance_pct":5,
+  "obligation_mismatch_tolerance_inr":100,
+  "maximum_income_cv":0.25,
+  "living_expense_floor_inr":10000,
+  "minimum_surplus_inr":5000,
+  "maximum_foir_pct":50,
+  "income_shock_pct":20,
+  "rate_shock_percentage_points":2
+}

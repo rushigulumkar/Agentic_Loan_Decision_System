@@ -2,7 +2,8 @@
 """
 pipeline/evaluation.py
 =======================
-Evaluate model performance on the 40,000 applicant loan dataset.
+LEGACY IN-SAMPLE DEMO DIAGNOSTICS — not held-out lending validation.
+Use python -m pipeline.train_real evaluate for a locked out-of-time test.
 
 Usage:
     python pipeline/evaluation.py
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 ROOT = Path(__file__).parent.parent
 
 def evaluate():
+    logger.warning("Legacy in-sample diagnostics; these metrics do not establish real lending performance.")
     model_path = ROOT / "models" / "loan_approval_model.joblib"
     x_path = ROOT / "data" / "processed" / "X_train.csv"
     y_path = ROOT / "data" / "processed" / "y_train.csv"

@@ -1,0 +1,95 @@
+"""Exercise only a running local synthetic demo, never a production workspace.
+
+python -m demo.smoke --url http://127.0.0.1:8765
+"""
+import argparse
+import json
+import uuid
+from urllib.parse import urlparse
+import httpx
+
+
+def exercise(url):
+    parsed=urlparse(url)
+    if parsed.hostname not in {"127.0.0.1","localhost"} or parsed.scheme!="http":
+        raise ValueError("Smoke workflow is restricted to a loopback synthetic demo")
+    with httpx.Client(base_url=url,timeout=90,trust_env=False) as client:
+        session=client.get("/demo/session").json()
+        if session.get("mode")!="SYNTHETIC_DEMO":raise ValueError("Refusing to change a non-demo workspace")
+        client.headers["Authorization"]="Bearer "+session["token"]
+        def call(method,path,body=None,headers=None):
+            response=client.request(method,path,json=body,headers=headers)
+            if response.status_code!=200:raise AssertionError(f"{method} {path}: {response.status_code}: {response.text}")
+            return response.json()
+        for path in ("/console/","/console/app.js","/console/styles.css"):
+            response=client.get(path);assert response.status_code==200
+        assert "Loan Intelligence" in client.get("/console/").text
+        def application(scenario):
+            data={"applicant_name":"Synthetic smoke-test borrower","loan_type":"personal","age_years":35,
+                "bureau_score":720 if scenario=="model_caution" else 780,"monthly_income_inr":100000,
+                "requested_amount_inr":600000 if scenario=="model_caution" else 300000,
+                "tenure_months":24 if scenario=="model_caution" else 36,"interest_rate_annual_pct":12,
+                "existing_monthly_obligations_inr":10000,"essential_monthly_expenses_inr":80000 if scenario=="affordability" else 24000,
+                "pep_flag":False,"kfs_provided":True,"ovd_provided":True,"ovd_type":"PAN","kyc_mode":"Offline",
+                "gender":"Female","employment_type":"salaried","processing_fee_inr":1500,"other_charges_inr":0}
+            prepared=call("POST","/demo/prepare",{"application":data,"scenario":scenario})["application"]
+            key=uuid.uuid4().hex
+            result=call("POST","/api/v1/evaluate",prepared,{"Idempotency-Key":key})
+            assert call("POST","/api/v1/evaluate",prepared,{"Idempotency-Key":key})==result
+            assert result["decision_record"]["data_mode"]=="SYNTHETIC_DEMO"
+            assert result["score_semantics"]=="DEFAULT_PROBABILITY" and result["approval_probability"] is None
+            if result["default_probability"] is not None:
+                assert result["xai_report"]["prediction_probability"]["default"]==result["default_probability"]
+            assert "SYNTHETIC SOFTWARE DEMO" in result["xai_report"]["customer_summary"]
+            return result
+        outcomes={scenario:application(scenario) for scenario in ("healthy","affordability","missing_evidence","model_caution")}
+        assert [v["decision"] for v in outcomes.values()]==["APPROVED","REVIEW_REQUIRED","REVIEW_REQUIRED","REJECTED"]
+        def review(identifier,action,extra=None):
+            case=call("GET","/api/v1/review-cases/"+identifier)
+            body={"request_id":uuid.uuid4().hex,"expected_version":case["version"],"action":action,
+                "justification":"Synthetic smoke test reviewed current evidence and controls.",
+                "reason_codes":["DEMO_EVIDENCE_REVIEWED"],"evidence_refs":["urn:synthetic-demo:smoke"]}
+            body.update(extra or {})
+            return call("POST","/api/v1/review-cases/"+identifier+("/reevaluate" if action=="REEVALUATE" else "/actions"),body)
+        approved_id=outcomes["healthy"]["decision_record"]["application_id"]
+        review(approved_id,"CLAIM");accepted=review(approved_id,"ACCEPT")
+        assert accepted["response"]["decision_record"]["decision_source"]=="HUMAN"
+        rejected_id=outcomes["model_caution"]["decision_record"]["application_id"]
+        case=call("GET","/api/v1/review-cases/"+rejected_id)
+        recourse=call("POST",f"/api/v1/review-cases/{rejected_id}/recourse",{"request_id":uuid.uuid4().hex,
+            "expected_version":case["version"],"minimum_net_disbursement_inr":50000,"maximum_monthly_emi_inr":20000})
+        assert recourse["options"],recourse
+        shifted=call("POST","/demo/cohort/shift")
+        assert shifted["report"]["status"]=="CONCERN"
+        held=application("healthy")
+        assert held["decision"]=="REVIEW_REQUIRED" and "MONITORING_ACTIVE_ALERT" in held["decision_record"]["reason_codes"]
+        recovered=call("POST","/demo/cohort/recovery")
+        assert recovered["report"]["status"]=="MEASURED"
+        for alert in call("GET","/api/v1/monitoring/alerts")["alerts"]:
+            if alert["status"]!="OPEN":continue
+            deployment=call("GET","/api/v1/monitoring")["deployments"][0]
+            call("POST",f"/api/v1/monitoring/alerts/{alert['alert_id']}/resolve",{
+                "request_id":uuid.uuid4().hex,"deployment_id":deployment["deployment_id"],"expected_generation":deployment["generation"],
+                "clean_report_id":recovered["report"]["report_id"],"justification":"Investigated synthetic cohort shift and verified the complete recovery window.",
+                "evidence_refs":["urn:synthetic-demo:recovery-smoke"]})
+        assert not [a for a in call("GET","/api/v1/monitoring/alerts")["alerts"] if a["status"]=="OPEN"]
+        held_id=held["decision_record"]["application_id"]
+        case=call("GET","/api/v1/review-cases/"+held_id)
+        review(held_id,"CLAIM")
+        renewed=review(held_id,"REEVALUATE",{"application":case["application_data"]})
+        assert renewed["response"]["decision"]=="APPROVED"
+        review(held_id,"ACCEPT")
+        events=call("GET","/api/v1/monitoring/events")["events"]
+        assert events
+        return {"synthetic_only":True,"scenarios":{k:v["decision"] for k,v in outcomes.items()},
+            "idempotent_replays":True,"verified_recourse_options":len(recourse["options"]),"shift_alerts_and_review_routing":True,
+            "evidenced_resolution_and_reevaluation":True,"static_console_assets":True,"governance_events":len(events)}
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url",default="http://127.0.0.1:8765")
+    print(json.dumps(exercise(parser.parse_args().url),indent=2))
+
+
+if __name__=="__main__":main()

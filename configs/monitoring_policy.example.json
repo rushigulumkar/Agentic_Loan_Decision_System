@@ -1,0 +1,40 @@
+{
+  "version": "DRAFT-monitoring-1",
+  "numeric_features": [
+    "bureau_score",
+    "monthly_income_inr",
+    "existing_monthly_obligations_inr",
+    "requested_amount_inr",
+    "tenure_months",
+    "interest_rate_annual_pct",
+    "proposed_emi_inr",
+    "foir_total_obligations_pct"
+  ],
+  "categorical_features": [
+    "employment_type"
+  ],
+  "group_dimensions": [
+    "gender",
+    "age_band"
+  ],
+  "minimum_reference": 100,
+  "minimum_window": 100,
+  "minimum_group": 30,
+  "minimum_outcomes": 30,
+  "window_days": 30,
+  "maximum_window": 2000,
+  "refresh_every": 20,
+  "maximum_report_age_hours": 24,
+  "psi_limit": 0.25,
+  "js_limit": 0.1,
+  "missingness_delta_limit": 0.1,
+  "approval_ratio_floor": 0.8,
+  "approval_gap_limit": 0.2,
+  "review_gap_limit": 0.25,
+  "good_capture_gap_limit": 0.2,
+  "bad_rate_gap_limit": 0.1,
+  "outcome_horizon_days": 365,
+  "outcome_horizon_months": 12,
+  "outcome_dpd_threshold": 90,
+  "review_out_of_range": true
+}

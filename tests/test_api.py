@@ -27,6 +27,24 @@ from api.app import app
 from api.schemas import LoanApplicationRequest, FinalDecisionResponse
 from agents.orchestrator import LoanDecisionOrchestrator
 
+
+from agents.decision_engine import DecisionCheck, REQUIRED_CHECKS, finalize_decision, project_record
+from api.routes.evaluate import _normalize_to_schema
+
+
+def canonical_mock(raw, application):
+    """Mock an authoritative record rather than the removed legacy decision path."""
+    if raw["decision"] == "REVIEW_REQUIRED":
+        checks = [DecisionCheck(name="hard_policy", status="FAILED", code="POLICY_REVIEW_REQUIRED", message="Policy checks require review.")]
+        record = finalize_decision(application["application_id"], checks)
+    else:
+        checks = [DecisionCheck(name=name, status="PASS", code="PASS", message="Checked") for name in REQUIRED_CHECKS]
+        record = finalize_decision(application["application_id"], checks,
+            approval_probability=raw["approval_probability"], threshold=0.555,
+            engine_version="3.0.0", model_name=raw["selected_model"], model_version="test-model-v1",
+            preprocessing_version="test-preprocessor-v1", policy_version="test-policy-v1")
+    return project_record(record, risk=raw["risk_assessment"], compliance=raw["compliance_result"], processing_ms=125)
+
 # Test client
 client = TestClient(app)
 
@@ -78,7 +96,7 @@ class TestAPIHealthChecks:
         response = client.get("/")
         assert response.status_code == 200
         data = response.json()
-        assert data["service"] == "Agentic Loan Decision API"
+        assert data["service"] == "Loan Intelligence API"
         assert data["version"] == "2.0.0"
         assert data["health"] == "/health"
 
@@ -151,13 +169,13 @@ class TestEvaluationEndpoint:
             },
         }
 
-        with patch.object(LoanDecisionOrchestrator, "evaluate_application", return_value=mock_raw):
+        with patch.object(LoanDecisionOrchestrator, "evaluate_application", side_effect=lambda application: canonical_mock(mock_raw, application)):
             response = client.post("/api/v1/evaluate", json=VALID_APPLICATION)
             assert response.status_code == 200
 
             data = response.json()
             assert data["decision"] == "APPROVED"
-            assert data["confidence_score"] == 0.88
+            assert data["confidence_score"] == 0.0
             assert data["risk_assessment"]["risk_score_10"] == 2.5
             assert data["risk_assessment"]["grade"] == "A"
             assert data["compliance_result"]["is_compliant"] is True
@@ -168,7 +186,7 @@ class TestEvaluationEndpoint:
         """Test rejection due to hard compliance violations"""
         mock_raw = {
             "application_id": "TEST-002",
-            "decision": "REJECTED",
+            "decision": "REVIEW_REQUIRED",
             "decision_reason": "Statutory constraint breach detected.",
             "confidence_score": 0.98,
             "processing_time_ms": 25.0,
@@ -209,11 +227,11 @@ class TestEvaluationEndpoint:
             },
         }
 
-        with patch.object(LoanDecisionOrchestrator, "evaluate_application", return_value=mock_raw):
+        with patch.object(LoanDecisionOrchestrator, "evaluate_application", side_effect=lambda application: canonical_mock(mock_raw, application)):
             response = client.post("/api/v1/evaluate", json=VALID_APPLICATION)
             assert response.status_code == 200
             data = response.json()
-            assert data["decision"] == "REJECTED"
+            assert data["decision"] == "REVIEW_REQUIRED"
             assert data["metadata"]["short_circuited"] is True
             assert len(data["compliance_result"]["hard_violations"]) == 1
 
@@ -234,9 +252,10 @@ class TestEvaluationEndpoint:
         """Test API error handling when orchestrator fails"""
         with patch.object(LoanDecisionOrchestrator, "evaluate_application", side_effect=Exception("Database connection down")):
             response = client.post("/api/v1/evaluate", json=VALID_APPLICATION)
-            assert response.status_code == 500
+            assert response.status_code == 200
             data = response.json()
-            assert "Evaluation pipeline failed" in data["detail"]
+            assert data["decision"] == "REVIEW_REQUIRED"
+            assert "PIPELINE_UNAVAILABLE" in data["decision_record"]["reason_codes"]
 
 
 class TestAuditEndpoints:
@@ -308,7 +327,7 @@ class TestPerformanceAndLimits:
             "metadata": {"short_circuit": False},
         }
 
-        with patch.object(LoanDecisionOrchestrator, "evaluate_application", return_value=mock_raw):
+        with patch.object(LoanDecisionOrchestrator, "evaluate_application", side_effect=lambda application: canonical_mock(mock_raw, application)):
             start_time = time.time()
             response = client.post("/api/v1/evaluate", json=VALID_APPLICATION)
             duration = time.time() - start_time
@@ -353,7 +372,9 @@ def test_response_schema_compliance():
         },
     }
 
-    response_obj = FinalDecisionResponse(**sample_response)
+    sample_response["approval_probability"] = 0.9
+    raw = canonical_mock(sample_response, {"application_id": "TEST-001"})
+    response_obj = FinalDecisionResponse(**_normalize_to_schema(raw, "TEST-001"))
     assert response_obj.decision == "APPROVED"
     assert response_obj.risk_assessment.risk_score_10 == 3.5
     assert response_obj.risk_assessment.grade == "B"

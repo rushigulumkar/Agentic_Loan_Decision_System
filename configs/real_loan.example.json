@@ -1,0 +1,49 @@
+{
+  "dataset_id": "replace-with-your-versioned-loan-extract-id",
+  "source_type": "real",
+  "product": "personal",
+  "data_as_of": "2026-12-01T00:00:00Z",
+  "outcome": {
+    "column": "default_90dpd_12m",
+    "dpd_threshold": 90,
+    "horizon_months": 12,
+    "positive_class": 1,
+    "description": "At least one 90+ days-past-due event within 12 calendar months after disbursement; 0 requires complete follow-up."
+  },
+  "features": [
+    {"name": "bureau_score", "kind": "numeric", "available_at": "feature_snapshot_at"},
+    {"name": "monthly_income_inr", "kind": "numeric", "available_at": "feature_snapshot_at"},
+    {"name": "existing_monthly_obligations_inr", "kind": "numeric", "available_at": "feature_snapshot_at"},
+    {"name": "requested_amount_inr", "kind": "numeric", "available_at": "feature_snapshot_at"},
+    {"name": "tenure_months", "kind": "numeric", "available_at": "feature_snapshot_at"},
+    {"name": "interest_rate_annual_pct", "kind": "numeric", "available_at": "feature_snapshot_at"},
+    {"name": "proposed_emi_inr", "kind": "numeric", "available_at": "feature_snapshot_at"},
+    {"name": "foir_total_obligations_pct", "kind": "numeric", "available_at": "feature_snapshot_at"}
+  ],
+  "windows": {
+    "train": {"start": "2018-01-01T00:00:00Z", "end": "2021-01-01T00:00:00Z"},
+    "calibration": {"start": "2022-02-01T00:00:00Z", "end": "2022-08-01T00:00:00Z"},
+    "validation": {"start": "2023-09-01T00:00:00Z", "end": "2024-03-01T00:00:00Z"},
+    "test": {"start": "2025-04-01T00:00:00Z", "end": "2025-10-01T00:00:00Z"}
+  },
+  "calibration": "sigmoid",
+  "candidate": "xgboost",
+  "lending": {
+    "max_bad_rate": 0.05,
+    "min_approved": 50,
+    "min_approval_rate": 0.05,
+    "lgd_assumption": 0.45,
+    "margin_assumption": 0.08
+  },
+  "benchmark_rules": [
+    {"feature": "bureau_score", "minimum": 720},
+    {"feature": "foir_total_obligations_pct", "maximum": 50}
+  ],
+  "borrower_overlap": "purge_later",
+  "min_partition_rows": 100,
+  "min_class_rows": 20,
+  "bootstrap_samples": 200,
+  "audit_segments": [],
+  "min_segment_rows": 50,
+  "random_seed": 42
+}

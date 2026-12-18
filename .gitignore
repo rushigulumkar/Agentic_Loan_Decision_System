@@ -51,6 +51,7 @@ __debug_bin
 
 # --- Data / Artifacts ---
 datasets/
+artifacts/real_loan_runs/
 data/
 uploads/
 *.db
@@ -89,3 +90,6 @@ check_system.py
 _test_*.py
 test_phase*.py
 test_api_simple.py
+
+# Locally built calibrated default-risk releases
+artifacts/pd_releases/

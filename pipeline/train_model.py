@@ -2,7 +2,8 @@
 """
 pipeline/train_model.py
 ========================
-Modular model training script for the 40,000 applicant loan dataset.
+LEGACY SYNTHETIC APPROVAL BENCHMARK — not a real-loan default validation pipeline.
+Use python -m pipeline.train_real for chronological default-outcome modelling.
 
 Usage:
     python pipeline/train_model.py

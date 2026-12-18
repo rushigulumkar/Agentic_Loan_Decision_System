@@ -1,3 +1,10 @@
+> Current v6 deployment requires [calibrated PD releases](docs/pd-serving.md),
+> [reviewed policy snapshots](docs/policy-evidence.md), authenticated roles,
+> consented cash-flow evidence and matching monitoring controls. The cloud-provider,
+> Chroma, free-tier and Hugging Face notes below are historical prototype notes;
+> they do not establish current pricing or production readiness. Use the current
+> linked guides for application behavior. Model downloads are no longer used.
+
 # 🚀 Deployment Guide — Forever-Free Cloud Stack
 
 ## Architecture
@@ -89,50 +96,20 @@
 
 ---
 
-## Step 3 — Hugging Face Hub (Model Storage)
+## Step 3 — Calibrated PD registry
 
-Render containers start empty. Models must live somewhere persistent.
+Train and evaluate a locked real-data run, package it with `python -m
+pipeline.release_pd`, and provision the resulting release directory on persistent
+server-controlled storage. Set `PD_RELEASE_ROOT` to that registry. See the
+[PD serving guide](docs/pd-serving.md) for exact commands, reviewed
+`PD_DECISION_POLICY` evidence, supervisor activation and matching monitoring.
 
-### 3a — Upload artefacts (run once locally)
-
-```bash
-# Install HF CLI
-pip install huggingface_hub
-
-# Login
-huggingface-cli login        # paste your HF token when prompted
-
-# Create repo (public is fine — models contain no PII)
-huggingface-cli repo create loan-decision-assets --type model
-
-# Upload artefacts
-python - <<'EOF'
-from huggingface_hub import HfApi
-api = HfApi()
-repo = "YOUR_HF_USERNAME/loan-decision-assets"
-
-files = [
-    ("models/preprocessor.joblib",             "preprocessor.joblib"),
-    ("models/scaler.joblib",                   "scaler.joblib"),
-    ("models/explainer/shap_explainer.joblib", "explainer/shap_explainer.joblib"),
-    ("models/explainer/lime_explainer.joblib", "explainer/lime_explainer.joblib"),
-    ("models/loan_approval_model.h5",          "loan_approval_model.h5"),
-]
-for local_path, hub_path in files:
-    api.upload_file(path_or_fileobj=local_path, path_in_repo=hub_path, repo_id=repo)
-    print(f"✅ Uploaded {hub_path}")
-EOF
-```
-
-### 3b — Set env vars
-
-```
-HUGGINGFACE_REPO_ID=YOUR_HF_USERNAME/loan-decision-assets
-HUGGINGFACE_API_TOKEN=hf_xxxxxxxxxxxxxxxx    # only needed for private repos
-```
-
-> On every Render cold-start, `download_models()` runs in the lifespan hook.
-> Already-cached files are skipped — only missing files are downloaded.
+The runtime no longer loads approval-classifier/preprocessor/SHAP files or downloads
+models from Hugging Face on startup. A new server without an active calibrated PD
+release returns review, rather than substituting the old classifier. Live mode
+rejects synthetic releases. Preserve the validated dependency environment and
+review release expiry. Protect the registry from untrusted uploads: joblib files
+are executable artifacts and checksums do not prove source authenticity.
 
 ---
 
@@ -169,7 +146,7 @@ git push origin main
    DATABASE_URL          = postgresql://...neon.tech/...?sslmode=require
    CHROMA_CLOUD_API_KEY  = ...
    CHROMA_CLOUD_TENANT   = ...
-   HUGGINGFACE_REPO_ID   = yourname/loan-decision-assets
+   PD_RELEASE_ROOT     = /persistent/pd_releases
    SECRET_KEY            = <random 64-char hex>
    ALLOWED_HOSTS         = loan-decision-api.onrender.com
    CORS_ORIGINS          = https://your-app.streamlit.app
@@ -178,7 +155,7 @@ git push origin main
    ```
 
 5. Click **Create Web Service**.  
-   First deploy takes ~5 min (pip install + model download).
+   Provision reviewed PD releases separately from application installation.
 
 6. Note your URL: `https://loan-decision-api.onrender.com`
 
@@ -270,9 +247,10 @@ Free tier sleeps after 15 min. Add a UptimeRobot ping every 14 min to keep it wa
 ### DATABASE_URL connection refused
 Neon pauses free projects after 5 days of inactivity. Log in to Neon and click **Resume Project**.
 
-### Model download fails on startup
-Check `HUGGINGFACE_REPO_ID` is correct and the repo is public (or `HUGGINGFACE_API_TOKEN` is set for private).  
-Check Render logs: Dashboard → your service → **Logs**.
+### Calibrated model is unavailable
+Check `PD_RELEASE_ROOT`, the release digest/expiry and validated dependency versions.
+Inspect authenticated `GET /api/v1/models/pd`, the applicable lender PD policy and
+matching monitoring baseline. Do not copy legacy approval artifacts into the registry.
 
 ### Chroma `heartbeat()` times out
 Verify `CHROMA_CLOUD_API_KEY` and `CHROMA_CLOUD_TENANT` in Render env vars.  
@@ -302,7 +280,7 @@ make ui                      # http://localhost:8501
 # 4. Test
 make test                    # 28 unit tests
 python utils/db_utils.py     # verify DB connection
-python utils/model_loader.py # verify HF download
+# See docs/pd-serving.md for PD release activation checks
 ```
 
 ---
@@ -315,8 +293,14 @@ python utils/model_loader.py # verify HF download
 | `DATABASE_URL` | ✅ | [neon.tech](https://neon.tech) → Project → Connection string |
 | `CHROMA_CLOUD_API_KEY` | ⚠️ optional | [trychroma.com](https://trychroma.com) → Settings → API Keys |
 | `CHROMA_CLOUD_TENANT` | ⚠️ optional | Same page as above |
-| `HUGGINGFACE_REPO_ID` | ⚠️ optional | `username/repo-name` on huggingface.co |
-| `HUGGINGFACE_API_TOKEN` | ⚠️ optional | [hf.co/settings/tokens](https://huggingface.co/settings/tokens) |
+| `PD_RELEASE_ROOT` | Required for PD serving | Server-controlled release registry; repo-relative paths supported. |
+
 | `SECRET_KEY` | ✅ prod | `python -c "import secrets; print(secrets.token_hex(32))"` |
 | `ALLOWED_HOSTS` | ✅ prod | Your Render URL |
 | `CORS_ORIGINS` | ✅ prod | Your Streamlit Cloud URL |
+
+The Loan Intelligence operator console is served at `/console/`. See
+[monitoring setup](docs/model-monitoring.md) before enabling v6 automated decisions;
+missing approved baselines/controls require review. Run the
+[isolated investor demo](docs/investor-demo.md) locally with `python -m demo.run`.
+Do not expose its automatic synthetic session credential publicly.

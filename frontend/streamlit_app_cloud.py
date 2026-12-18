@@ -19,6 +19,7 @@ Features:
 """
 
 import os
+import html
 import sys
 import json
 import time
@@ -40,7 +41,7 @@ load_dotenv(override=True)
 
 # ── Streamlit Page Configuration ──────────────────────────────────────────
 st.set_page_config(
-    page_title="Agentic Loan Decision System",
+    page_title="Loan Intelligence",
     page_icon="🏦",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -514,7 +515,7 @@ DEMO_PRESETS = {
     },
     "pep_reject": {
         "label": "🚫 PEP Policy Exception",
-        "desc": "Politically Exposed Person flag → Short-circuit statutory rejection",
+        "desc": "Politically Exposed Person flag → Manual policy review",
         "data": {
             "application_id": "APP-PEP-003",
             "loan_type": "personal",
@@ -577,41 +578,39 @@ DEMO_PRESETS = {
 
 # ── Fail-Safe Multi-Tier Backend Execution Bridge ─────────────────────────
 def evaluate_loan_application(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Multi-Tier Execution Bridge:
-    1. Primary: Configured API_BASE_URL or Local FastAPI server
-    2. Secondary: Remote Cloud API (Render)
-    3. Tertiary: Direct In-Memory Python Orchestrator fallback
-    """
-    endpoints_to_try = []
-    env_url = os.getenv("API_BASE_URL")
-    if not env_url:
+    """Display only an API decision whose audit transaction has committed."""
+    from agents.decision_engine import parse_record, render_explanations
+    api_url = os.getenv("API_BASE_URL")
+    if not api_url:
         try:
-            env_url = st.secrets["API_BASE_URL"]
+            api_url = st.secrets["API_BASE_URL"]
         except Exception:
-            pass
-    if env_url:
-        endpoints_to_try.append(f"{env_url.rstrip('/')}/api/v1/evaluate")
-
-    endpoints_to_try.append("http://localhost:8000/api/v1/evaluate")
-    endpoints_to_try.append("http://127.0.0.1:8000/api/v1/evaluate")
-    endpoints_to_try.append("https://loan-decision-api-y23b.onrender.com/api/v1/evaluate")
-
-    for ep in endpoints_to_try:
-        try:
-            resp = requests.post(ep, json=payload, timeout=0.6)
-            if resp.status_code == 200:
-                st.session_state.last_exec_mode = f"REST API ({ep.split('//')[1].split('/')[0]})"
-                return resp.json()
-        except Exception:
-            continue
-
-    # Direct In-Memory Fallback
-    from agents.orchestrator import LoanDecisionOrchestrator
-    orchestrator = LoanDecisionOrchestrator()
-    res = orchestrator.evaluate_application(payload)
-    st.session_state.last_exec_mode = "Direct Autonomous Orchestrator"
-    return res
+            api_url = "http://localhost:8000"
+    token = os.getenv("LOAN_API_TOKEN")
+    if not token:
+        try: token = st.secrets["LOAN_API_TOKEN"]
+        except Exception: raise ValueError("API credential is required")
+    import uuid
+    import hashlib
+    import json
+    payload = {key: value for key, value in payload.items() if key != "application_id"}
+    request_hash = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    if st.session_state.get("pending_evaluation_hash") != request_hash:
+        st.session_state.pending_evaluation_hash = request_hash
+        st.session_state.pending_evaluation_key = uuid.uuid4().hex
+    response = requests.post(f"{api_url.rstrip('/')}/api/v1/evaluate", json=payload,
+        headers={"Authorization": f"Bearer {token}", "Idempotency-Key": st.session_state.pending_evaluation_key}, timeout=(5, 60))
+    response.raise_for_status()
+    result = response.json()
+    record = parse_record(result["decision_record"])
+    if result["decision"] != record.decision or result["loan_eligible"] != record.loan_eligible:
+        raise ValueError("API response disagrees with its decision record")
+    explanation = render_explanations(record)
+    explanation["raw_data"] = result["xai_report"]["shap_summary"]
+    result["explanations"] = explanation
+    st.session_state.pop("pending_evaluation_hash", None)
+    st.session_state.last_exec_mode = "Audited REST API"
+    return result
 
 
 # ── Session State Management (Auto-populate on first load) ────────────────
@@ -629,7 +628,7 @@ if "evaluation_result" not in st.session_state or st.session_state.evaluation_re
 st.markdown("""
 <div class="top-navbar">
     <div style="display:flex; align-items:center;">
-        <span class="nav-title">🏦 Agentic Loan Decision System</span>
+        <span class="nav-title">🏦 Loan Intelligence</span>
         <span class="nav-subtitle">· Autonomous Underwriting & Regulatory Compliance Engine</span>
     </div>
     <div style="display:flex; gap:0.3rem; align-items:center;">
@@ -750,6 +749,9 @@ with tab_live:
             </div>
             """, unsafe_allow_html=True)
 
+            kyc_verified = st.checkbox("KYC evidence verified", value=False)
+            kfs_confirmed = st.checkbox("KFS issuance confirmed", value=False)
+
             # Action Button
             if st.button("🚀 Run Multi-Agent Decision Engine", type="primary", use_container_width=True):
                 applicant_payload = {
@@ -768,7 +770,8 @@ with tab_live:
                     "processing_fee_inr": max(500, int(req_amount * 0.01)),
                     "other_charges_inr": 1000,
                     "apr_pct": apr_pct,
-                    "kfs_provided": True,
+                    "kfs_provided": kfs_confirmed,
+                    "ovd_provided": kyc_verified,
                     "proposed_emi_inr": proposed_emi,
                     "foir_total_obligations_pct": foir,
                     "property_value_inr": prop_val,
@@ -779,8 +782,12 @@ with tab_live:
                     "interest_type": "Fixed",
                 }
                 st.session_state.active_applicant = applicant_payload
-                with st.spinner("Processing Multi-Agent Verification..."):
-                    st.session_state.evaluation_result = evaluate_loan_application(applicant_payload)
+                st.session_state.evaluation_result = None
+                with st.spinner("Processing loan evaluation..."):
+                    try:
+                        st.session_state.evaluation_result = evaluate_loan_application(applicant_payload)
+                    except Exception:
+                        st.error("No recorded decision is available. Please retry or contact a loan officer.")
 
             st.markdown(f'<div style="font-size:0.67rem; color:#64748B; text-align:center; margin-top:0.25rem;">Application ID: <b style="color:#94A3B8;">{cur.get("application_id", "APP-DEMO")}</b> · Neon PostgreSQL Audited</div>', unsafe_allow_html=True)
 
@@ -791,13 +798,16 @@ with tab_live:
             res = st.session_state.evaluation_result
 
             if res:
-                decision = str(res.get("decision", "REJECTED")).upper()
+                decision = str(res.get("decision", "REVIEW_REQUIRED")).upper()
                 confidence = float(res.get("confidence_score", 0.85))
                 risk_info = res.get("risk_assessment", {})
                 compliance_info = res.get("compliance_result", {})
                 exec_ms = res.get("metadata", {}).get("processing_time_ms", res.get("processing_time_ms", 145))
-                approval_prob = res.get("approval_probability", 0.5)
-                risk_grade = risk_info.get("grade", "B")
+                approval_prob = res.get("default_probability") if res.get("score_semantics")=="DEFAULT_PROBABILITY" else res.get("approval_probability")
+                probability_label = "Not assessed" if approval_prob is None else f"{approval_prob:.1%}"
+                threshold = res["decision_record"].get("pd_threshold") if res.get("score_semantics")=="DEFAULT_PROBABILITY" else res["decision_record"].get("threshold")
+                threshold_label = "Not applied" if threshold is None else f"{threshold:.3f}"
+                risk_grade = risk_info.get("grade") or "Not assessed"
                 hard_viol = compliance_info.get("hard_violations", [])
 
                 # 1. Decision Status Card
@@ -807,26 +817,34 @@ with tab_live:
                         <div>
                             <span style="font-size:0.65rem; font-weight:700; color:#A7F3D0; text-transform:uppercase; letter-spacing:0.08em;">DECISION STATUS</span>
                             <div style="font-size:1.20rem; font-weight:800; color:#10B981; line-height:1.15;">✓ LOAN APPROVED</div>
-                            <div style="color:#D1FAE5; font-size:0.73rem; margin-top:0.1rem;">Consensus achieved across statutory, credit risk & ML agents.</div>
+                            <div style="color:#D1FAE5; font-size:0.73rem; margin-top:0.1rem;">See the recorded reasons and any reviewer justification for this approval.</div>
                         </div>
                         <div style="text-align:right;">
-                            <span class="pill-badge pill-emerald">Confidence: {confidence:.1%}</span>
+                            <span class="pill-badge pill-emerald">Confidence: unavailable</span>
                             <div style="font-size:0.68rem; color:#A7F3D0; margin-top:0.15rem;">Mode: {st.session_state.last_exec_mode}</div>
                         </div>
                     </div>
                     """
-                else:
+                elif decision == "REJECTED":
                     banner_html = f"""
                     <div class="decision-banner-rejected">
                         <div>
                             <span style="font-size:0.65rem; font-weight:700; color:#FECDD3; text-transform:uppercase; letter-spacing:0.08em;">DECISION STATUS</span>
                             <div style="font-size:1.20rem; font-weight:800; color:#F43F5E; line-height:1.15;">✕ LOAN REJECTED</div>
-                            <div style="color:#FFE4E6; font-size:0.73rem; margin-top:0.1rem;">Statutory constraint breach or credit risk cutoff exceeded.</div>
+                            <div style="color:#FFE4E6; font-size:0.73rem; margin-top:0.1rem;">The recorded decision reasons explain the applicable model limit and policy checks.</div>
                         </div>
                         <div style="text-align:right;">
-                            <span class="pill-badge pill-amber">Confidence: {confidence:.1%}</span>
+                            <span class="pill-badge pill-amber">Confidence: unavailable</span>
                             <div style="font-size:0.68rem; color:#FECDD3; margin-top:0.15rem;">Mode: {st.session_state.last_exec_mode}</div>
                         </div>
+                    </div>
+                    """
+
+                else:
+                    banner_html = """
+                    <div class="decision-banner-rejected">
+                        <div style="color:#F59E0B; font-weight:700;">MANUAL REVIEW REQUIRED</div>
+                        <div style="color:#E2E8F0;">A loan officer must resolve the recorded checks before a lending decision.</div>
                     </div>
                     """
 
@@ -839,12 +857,12 @@ with tab_live:
                         <div class="kpi-value" style="color:{grade_color};">{risk_grade}</div>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-label">Approval Prob.</div>
-                        <div class="kpi-value">{approval_prob:.1%}</div>
+                        <div class="kpi-label">{'Default risk (PD)' if res.get('score_semantics')=='DEFAULT_PROBABILITY' else 'Historical approval score'}</div>
+                        <div class="kpi-value">{probability_label}</div>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-label">Tuned Cutoff</div>
-                        <div class="kpi-value">T* = 0.555</div>
+                        <div class="kpi-label">PD limit / historical cutoff</div>
+                        <div class="kpi-value">{threshold_label}</div>
                     </div>
                     <div class="kpi-card">
                         <div class="kpi-label">Latency</div>
@@ -853,39 +871,14 @@ with tab_live:
                 </div>
                 """
 
-                # 3. Agent Timeline Rows
-                if len(hard_viol) == 0:
-                    guardrail_pill = '<span class="pill-badge pill-emerald">✓ COMPLIANT (4ms)</span>'
-                    guardrail_sub = '<span style="color:#94A3B8;">· 10 RBI statutory constraints</span>'
-                    guardrail_border = ''
-                else:
-                    guardrail_pill = '<span class="pill-badge" style="background:#881337; color:#FECDD3;">🛑 SHORT-CIRCUIT</span>'
-                    guardrail_sub = f'<span style="color:#F43F5E;">· {len(hard_viol)} Violation(s)</span>'
-                    guardrail_border = 'border-left:2px solid #F43F5E;'
-
-                timeline_html = f"""
-                <div class="section-title">Multi-Agent Pipeline Trace</div>
-                <div class="agent-row">
-                    <div><b>1. Preprocessor Agent</b> <span style="color:#94A3B8;">· 25-feature standard alignment & validation</span></div>
-                    <span class="pill-badge pill-emerald">✓ PASS (12ms)</span>
-                </div>
-                <div class="agent-row" style="{guardrail_border}">
-                    <div><b>2. Deterministic Rule Guardrail</b> {guardrail_sub}</div>
-                    {guardrail_pill}
-                </div>
-                <div class="agent-row">
-                    <div><b>3. Soft Policy RAG Agent</b> <span style="color:#94A3B8;">· Chroma Cloud Vector Store (1,708 guidelines)</span></div>
-                    <span class="pill-badge pill-blue">✓ VERIFIED (64ms)</span>
-                </div>
-                <div class="agent-row">
-                    <div><b>4. Credit Risk Agent</b> <span style="color:#94A3B8;">· Weighted math scoring (Score: {risk_info.get('risk_score_10', 4.0)}/10)</span></div>
-                    <span class="pill-badge pill-emerald">✓ GRADE {risk_grade}</span>
-                </div>
-                <div class="agent-row">
-                    <div><b>5. XGBoost & SHAP Agent</b> <span style="color:#94A3B8;">· Calibrated Threshold T* = 0.555 & Additive XAI</span></div>
-                    <span class="pill-badge pill-blue">✓ COMPLETED</span>
-                </div>
-                """
+                # Render observed check outcomes, including missing and unavailable stages.
+                check_rows = []
+                for check in res["decision_record"]["checks"]:
+                    check_rows.append(
+                        '<div class="agent-row"><div>' + html.escape(check["name"]) +
+                        '</div><span class="pill-badge pill-blue">' + html.escape(check["status"]) + '</span></div>'
+                    )
+                timeline_html = '<div class="section-title">Recorded Evaluation Checks</div>' + "".join(check_rows)
 
                 # 4. Executive Consensus Rationale Box
                 xai_data = res.get("explanations", {})
@@ -898,21 +891,17 @@ with tab_live:
                 else:
                     user_msg_summary = user_msg_full
 
-                if not user_msg_summary or len(user_msg_summary) < 20:
-                    if decision == "APPROVED":
-                        user_msg_summary = f"Applicant demonstrates prime creditworthiness with Bureau Score {cur.get('bureau_score')} and FOIR {cur.get('foir_total_obligations_pct')}%. All 10 RBI statutory guardrails satisfied."
-                    else:
-                        v_summary = "; ".join([v.get("message", "") for v in hard_viol]) if hard_viol else f"Credit risk score {risk_info.get('risk_score_10', 'N/A')}/10 exceeds approval threshold."
-                        user_msg_summary = f"Loan rejected: {v_summary}. Debt obligations or policy guidelines exceed lending criteria."
+                if not user_msg_summary:
+                    user_msg_summary = res["decision_reason"]
 
-                audit_hash = f"SHA256-TX-{abs(hash(str(cur.get('application_id', '')))) & 0xffff:04x}"
+                audit_hash = res["decision_record"]["decision_id"]
                 rationale_html = f"""
                 <div class="rationale-card">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.18rem;">
                         <span style="font-size:0.67rem; font-weight:700; color:#A5B4FC; text-transform:uppercase;">
-                            ⚖️ Autonomous Consensus Rationale
+                            ⚖️ Recorded Decision Rationale
                         </span>
-                        <span style="font-size:0.64rem; color:#94A3B8;">Audit Hash: {audit_hash}</span>
+                        <span style="font-size:0.64rem; color:#94A3B8;">Decision ID: {audit_hash}</span>
                     </div>
                     <div style="font-size:0.73rem; line-height:1.42; color:#E2E8F0;">
                         {user_msg_summary} <span style="color:#A5B4FC; font-weight:600;">(See Tab 2 for full Point-by-Point Dossier & SHAP breakdown)</span>
@@ -1011,7 +1000,7 @@ with tab_xai:
                     </div>
                     """, unsafe_allow_html=True)
                 else:
-                    st.info("SHAP attribution data is calculating...")
+                    st.info("Model attribution is unavailable or was not run for this decision.")
 
         with c_report:
             with st.container(border=True):
@@ -1025,10 +1014,10 @@ with tab_xai:
                 if "Borrower" in v_choice:
                     customer_text = xai_data.get("user_explanation", xai_data.get("customer_explanation", ""))
                     if not customer_text:
-                        customer_text = "The application meets standard credit and debt-to-income criteria. Approved with prime terms."
+                        customer_text = res["decision_reason"]
 
-                    is_app = ("APPROVED" in customer_text or res.get("decision") == "APPROVED")
-                    status_badge = '<span class="pill-badge pill-emerald" style="font-size:0.73rem; padding:2px 7px;">✓ APPLICATION APPROVED</span>' if is_app else '<span class="pill-badge pill-rose" style="font-size:0.73rem; padding:2px 7px;">✕ APPLICATION REJECTED</span>'
+                    label = {"APPROVED": "APPLICATION APPROVED", "REJECTED": "APPLICATION REJECTED"}.get(decision, "MANUAL REVIEW REQUIRED")
+                    status_badge = f'<span class="pill-badge pill-blue">{label}</span>'
 
                     st.markdown(f"""
                     <div class="dossier-card">
@@ -1045,7 +1034,7 @@ with tab_xai:
                 elif "Regulatory" in v_choice:
                     regulator_text = xai_data.get("regulator_explanation", xai_data.get("technical_explanation", ""))
                     if not regulator_text:
-                        regulator_text = "Model: XGBoost Classifier (T*=0.555) | Hard Violations: 0 | Statutory Compliance: 10/10 Passed"
+                        regulator_text = res["decision_reason"]
                     st.markdown(f"""
                     <div class="memo-terminal">
 {regulator_text}
@@ -1160,30 +1149,6 @@ with tab_arch:
             </div>
             """, unsafe_allow_html=True)
 
-    # Live Database Audit Table
     with st.container(border=True):
-        st.markdown('<div class="card-title-bar">📋 PostgreSQL Decision Audit Trail</div>', unsafe_allow_html=True)
-        try:
-            from utils.db_utils import SessionLocal, DecisionLog
-            db = SessionLocal()
-            logs = db.query(DecisionLog).order_by(DecisionLog.created_at.desc()).limit(5).all()
-            db.close()
-
-            if logs:
-                audit_records = [
-                    {
-                        "App ID": log.application_id,
-                        "Decision": log.decision,
-                        "P(Approve)": f"{log.approval_probability:.1%}" if log.approval_probability else "N/A",
-                        "Risk Grade": log.risk_grade,
-                        "Model": log.selected_model,
-                        "Latency": f"{log.processing_time_ms:.0f} ms" if log.processing_time_ms else "N/A",
-                        "Timestamp": log.created_at.strftime("%Y-%m-%d %H:%M:%S") if log.created_at else "Just now"
-                    }
-                    for log in logs
-                ]
-                st.dataframe(pd.DataFrame(audit_records), use_container_width=True, height=130)
-            else:
-                st.info("No audit logs found yet in Postgres.")
-        except Exception as exc:
-            st.caption(f"Postgres live query note: {exc}")
+        st.markdown('<div class="card-title-bar">Decision history</div>', unsafe_allow_html=True)
+        st.info("Open the authenticated review console with a reviewer or auditor account to view decision history.")

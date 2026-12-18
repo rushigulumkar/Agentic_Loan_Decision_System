@@ -1,0 +1,50 @@
+{
+  "citations": [
+    {
+      "evidence_id": "prototype-personal-v1-section1",
+      "document_id": "prototype-lender-policy",
+      "version": "1",
+      "source_type": "LENDER_POLICY",
+      "issuer": "EXAMPLE LENDER",
+      "title": "Unverified prototype lending thresholds",
+      "source_uri": "repo:rules/policy_sources/prototype_lender_policy.txt",
+      "document_path": "../rules/policy_sources/prototype_lender_policy.txt",
+      "locator": "section 1",
+      "quote": "Personal loans: minimum bureau score 720; maximum FOIR 50 percent.",
+      "effective_from": "2025-11-04",
+      "products": [
+        "personal"
+      ],
+      "jurisdiction": "IN",
+      "lender_types": [
+        "NBFC"
+      ],
+      "lender_id": "example-lender",
+      "review_status": "DRAFT"
+    }
+  ],
+  "bindings": [
+    {
+      "binding_id": "BUREAU_MIN-v1",
+      "rule": "BUREAU_MIN",
+      "product": "personal",
+      "source_type": "LENDER_POLICY",
+      "value_sha256": "d829857eb1366e70be857a69886d1555af0d32681beab068afb93492c2e2b843",
+      "evidence_ids": [
+        "prototype-personal-v1-section1"
+      ],
+      "review_status": "DRAFT"
+    },
+    {
+      "binding_id": "FOIR_MAX-v1",
+      "rule": "FOIR_MAX",
+      "product": "personal",
+      "source_type": "LENDER_POLICY",
+      "value_sha256": "d2cbad71ff333de67d07ec676e352ab7f38248eb69c942950157220607c55e84",
+      "evidence_ids": [
+        "prototype-personal-v1-section1"
+      ],
+      "review_status": "DRAFT"
+    }
+  ]
+}
