@@ -147,9 +147,11 @@ from pathlib import Path
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 _frontend = Path(__file__).resolve().parents[1] / "frontend"
-app.mount("/apply", StaticFiles(directory=_frontend / "apply", html=True), name="borrower-page")
-app.mount("/manager", StaticFiles(directory=_frontend / "manager", html=True), name="manager-page")
-app.mount("/assets", StaticFiles(directory=_frontend / "shared"), name="shared-assets")
+SERVE_FRONTEND = os.getenv("SERVE_FRONTEND", "true").lower() == "true"
+if SERVE_FRONTEND:
+    app.mount("/apply", StaticFiles(directory=_frontend / "apply", html=True), name="borrower-page")
+    app.mount("/manager", StaticFiles(directory=_frontend / "manager", html=True), name="manager-page")
+    app.mount("/assets", StaticFiles(directory=_frontend / "shared"), name="shared-assets")
 
 
 @app.middleware("http")
@@ -161,10 +163,11 @@ async def revalidate_pages(request, call_next):
     return response
 
 
-@app.get("/console", include_in_schema=False)
-@app.get("/console/", include_in_schema=False)
-async def old_console():
-    return RedirectResponse("/manager/", status_code=308)
+if SERVE_FRONTEND:
+    @app.get("/console", include_in_schema=False)
+    @app.get("/console/", include_in_schema=False)
+    async def old_console():
+        return RedirectResponse("/manager/", status_code=308)
 
 # ---------------------------------------------------------------------------
 # Health & status endpoints
@@ -178,8 +181,7 @@ async def root():
         "environment":   os.getenv("ENVIRONMENT", "development"),
         "docs":          "/docs",
         "health":        "/health",
-        "borrower_page": "/apply/",
-        "manager_page":  "/manager/",
+        **({"borrower_page": "/apply/", "manager_page": "/manager/"} if SERVE_FRONTEND else {}),
     }
 
 

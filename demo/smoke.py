@@ -25,9 +25,13 @@ def exercise(url,*,allow_hosted_demo=False):
             response=client.request(method,path,json=body,headers=headers)
             if response.status_code!=200:raise AssertionError(f"{method} {path}: {response.status_code}: {response.text}")
             return response.json()
+        frontend_enabled = bool(client.get("/").json().get("borrower_page"))
         for path in ("/apply/","/apply/apply.js","/apply/apply.css","/manager/","/manager/manager.js","/manager/manager.css","/assets/base.css"):
-            response=client.get(path);assert response.status_code==200,path
-        assert "Apply for a loan" in client.get("/apply/").text and "Loan Manager" in client.get("/manager/").text
+            response=client.get(path);assert response.status_code==(200 if frontend_enabled else 404),path
+        if frontend_enabled:
+            assert "Apply for a loan" in client.get("/apply/").text and "Loan Manager" in client.get("/manager/").text
+        else:
+            assert client.get("/console/",follow_redirects=False).status_code==404
         portal=exercise_portal(call)
         def application(scenario):
             data={"applicant_name":"Synthetic smoke-test borrower","loan_type":"personal","age_years":35,

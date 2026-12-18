@@ -138,8 +138,16 @@ on a fresh demo; it changes session data.
 
 ## Hosted investor demo on Render
 
+The hosted runner defaults to **API-only** (`SERVE_FRONTEND=false`). Its `/apply/`,
+`/manager/`, `/console/`, and frontend asset paths return 404. Deploy the browser
+pages to Vercel using [frontend/README.md](../frontend/README.md); Vercel proxies
+API and synthetic demo requests to Render. The local `demo.run` instructions
+above still serve both pages for local development. The hosted dependency lock
+uses `xgboost-cpu` to avoid downloading unused CUDA packages; training provenance
+records the actual installed distribution in its reproducible environment lock.
+
 `render.yaml` defines a separate **loan-intelligence-demo** Python web service from
-branch **Main**, with the pages at `/apply/` and `/manager/`. Build with
+branch **Main**, with the API on Render and the pages on Vercel. Build with
 `pip install -r requirements-demo.txt` and start with `python -m demo.hosted`.
 `LOAN_HOSTED_DEMO=true` explicitly opts into a public synthetic demo. Render supplies
 `RENDER_EXTERNAL_HOSTNAME` and `PORT`; the server trusts that exact hostname, binds

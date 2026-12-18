@@ -20,14 +20,17 @@ def deployment_settings():
 
 def main():
     settings=deployment_settings()
+    # Render hosts the API only; the two browser pages are deployed to Vercel.
+    os.environ.setdefault("SERVE_FRONTEND", "false")
     # Bound BLAS worker counts before importing numpy/sklearn on small instances.
     for name in ("OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS"):
         os.environ[name]="1"
     from demo.run import configure
+    print("Loan Intelligence: preparing isolated synthetic model and evidence.",flush=True)
     context=configure(hosted=True)
     from demo.server import create_app
     import uvicorn
-    print("Loan Intelligence: hosted synthetic investor demo; session resets on restart.")
+    print("Loan Intelligence: hosted synthetic API; session resets on restart.",flush=True)
     uvicorn.run(create_app(context),host="0.0.0.0",port=settings["port"],workers=1,log_level="info")
 
 

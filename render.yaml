@@ -16,6 +16,8 @@ services:
         value: "3.11.18"
       - key: LOAN_HOSTED_DEMO
         value: "true"
+      - key: SERVE_FRONTEND
+        value: "false"
       - key: LOG_LEVEL
         value: INFO
       - key: PYTHONUNBUFFERED

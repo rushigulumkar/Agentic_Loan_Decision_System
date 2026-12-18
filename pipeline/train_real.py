@@ -44,9 +44,19 @@ def digest_file(path):
 
 def environment():
     packages = ("numpy", "pandas", "scikit-learn", "scipy", "xgboost", "joblib", "pydantic")
+    versions = {}
+    for name in packages:
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            if name != "xgboost":
+                raise
+            # Record the actual pip distribution so the environment lock can be
+            # reinstalled exactly on CPU-only hosts. Both provide the xgboost module.
+            versions["xgboost-cpu"] = importlib.metadata.version("xgboost-cpu")
     return {"python": platform.python_version(),
             "platform": {"system": platform.system(), "machine": platform.machine()},
-            "packages": {name: importlib.metadata.version(name) for name in packages}}
+            "packages": versions}
 
 
 def source_hashes():

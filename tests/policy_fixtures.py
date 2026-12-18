@@ -1,5 +1,5 @@
 """Clearly synthetic reviewed evidence used only by offline tests."""
-from datetime import date
+from datetime import date, datetime, timezone
 from rules.policy_evidence import Citation, Binding, Snapshot, PolicyContext, retrieve, digest
 
 
@@ -16,7 +16,8 @@ def guidelines(rule_values=None):
         value_sha256=digest(value), evidence_ids=(citation.evidence_id,), review_status="APPROVED",
         reviewed_by="test-reviewer", reviewed_on=date(2000,1,1)) for name,value in values.items())
     snapshot=Snapshot(citations=(citation,),bindings=bindings)
-    result=retrieve(snapshot,digest(snapshot.model_dump(mode="json")),PolicyContext(as_of=date.today(),
+    # Match the engine's UTC policy date even after local midnight in India.
+    result=retrieve(snapshot,digest(snapshot.model_dump(mode="json")),PolicyContext(as_of=datetime.now(timezone.utc).date(),
         product="personal",jurisdiction="IN",lender_type="NBFC",lender_id="test-lender"),values)
     return {"retrieval_status":"complete", "feature_guidelines":{"fixture-1":{"summary":citation.quote}},
             "evidence_result": result.model_dump(mode="json")}

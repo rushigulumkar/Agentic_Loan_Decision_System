@@ -1,0 +1,37 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node build.mjs",
+  "outputDirectory": "dist",
+  "redirects": [
+    { "source": "/", "destination": "/manager/", "permanent": false },
+    { "source": "/console", "destination": "/manager/", "permanent": false },
+    { "source": "/console/", "destination": "/manager/", "permanent": false },
+    { "source": "/apply", "destination": "/apply/", "permanent": false },
+    { "source": "/manager", "destination": "/manager/", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/apply/", "destination": "/apply/index.html" },
+    { "source": "/manager/", "destination": "/manager/index.html" },
+    { "source": "/api/:path*", "destination": "https://loan-intelligence-demo.onrender.com/api/:path*" },
+    { "source": "/demo/:path*", "destination": "https://loan-intelligence-demo.onrender.com/demo/:path*" },
+    { "source": "/health", "destination": "https://loan-intelligence-demo.onrender.com/health" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "same-origin" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    { "source": "/api/:path*", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/demo/:path*", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/health", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/apply/:path*", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/manager/:path*", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/assets/:path*", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+  ]
+}
