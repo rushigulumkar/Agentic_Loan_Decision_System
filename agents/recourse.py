@@ -112,7 +112,7 @@ def candidate_application(base,amount,months,released):
     return candidate
 
 
-def generate_recourse(application,prior_response,request,evaluator,*,policy=None,limit_verifier=verify_limits):
+def generate_recourse(application,prior_response,request,evaluator,*,policy=None,limit_verifier=verify_limits,candidate_preparer=None):
     deadline=time.monotonic()+80
     policy=policy or load_policy()
     base=copy.deepcopy(application)
@@ -187,9 +187,16 @@ def generate_recourse(application,prior_response,request,evaluator,*,policy=None
                 if amount>top or amount<limits.minimum_amount_inr or amount-fees<request.minimum_net_disbursement_inr:continue
                 if amount==normalized["requested_amount_inr"] and not extension and not combo:continue
                 candidate=candidate_application(base,amount,months,released)
+                if candidate_preparer is not None:
+                    try:
+                        candidate=candidate_preparer(candidate)
+                    except ValueError:
+                        continue
+                    amount=candidate["requested_amount_inr"]
                 aligned,calculated,errors=normalize_evidence(candidate,list(policy.products))
                 if errors:continue
                 costs=cost(aligned,calculated,combo)
+                if costs["net_disbursement_inr"]<request.minimum_net_disbursement_inr:continue
                 if costs["foir_pct"]>limits.maximum_foir_pct+1e-8 or costs["monthly_surplus_inr"]<limits.minimum_monthly_surplus_inr-1e-8:continue
                 strategy=tuple(name for name,changed in (("AMOUNT",amount<normalized["requested_amount_inr"]),("TENURE",extension>0),("DEBT",bool(combo))) if changed)
                 key=(amount,months,tuple(d.debt_id for d in combo))

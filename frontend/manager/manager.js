@@ -22,12 +22,22 @@ const TABS = [['all', 'All'], ['needs_review', 'Needs review'], ['auto_approved'
 const OCC = { salaried: 'Salaried', self_employed: 'Self-employed', business: 'Business owner', other: 'Other' };
 
 const st = { resume: { note: '', reference: '', err: '', busy: false }, token: '', demo: false, dash: null, filter: 'all', open: null, detail: null, panel: null, options: null, pick: 0, busy: false, timer: null };
+let detailRequest = 0, dashboardRequest = 0, sessionRefresh = null, query = '';
 
-async function api(path, opt = {}) {
+async function api(path, opt = {}, retry = true) {
   const res = await fetch(path, { method: opt.method || 'GET', cache: 'no-store',
     headers: { Accept: 'application/json', Authorization: 'Bearer ' + st.token, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) },
     body: opt.body ? JSON.stringify(opt.body) : undefined });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && st.demo && retry) {
+    sessionRefresh = sessionRefresh || fetch('/demo/session', { cache: 'no-store' }).then(async response => {
+      const session = await response.json();
+      if (!response.ok || session.mode !== 'SYNTHETIC_DEMO' || !session.token) throw new Error('Demo session unavailable');
+      st.token = session.token;
+    }).finally(() => { sessionRefresh = null; });
+    await sessionRefresh;
+    return api(path, opt, false);
+  }
   if (res.status === 401 || res.status === 403) { signOut(); throw new Error('Sign in again'); }
   if (!res.ok) { let d = data.detail; if (Array.isArray(d)) d = (d[0]?.msg || '').replace(/^Value error, /, ''); throw new Error(d || 'Request failed'); }
   return data;
@@ -49,11 +59,13 @@ async function start() {
 
 /* ── Dashboard ──────────────────────────────────────────────────────── */
 async function loadDash(quiet) {
-  try { st.dash = await api('/api/v1/manager/dashboard'); $('#live').classList.remove('off'); renderDash(); }
+  const request = ++dashboardRequest;
+  try { const dash = await api('/api/v1/manager/dashboard'); if (request !== dashboardRequest) return; st.dash = dash; $('#live').classList.remove('off'); renderDash(); }
   catch (e) { $('#live').classList.add('off'); if (!quiet) toast(e.message, true); }
 }
 
 function matches(row) {
+  if (query && !`${row.name} ${row.application_id} ${row.reason}`.toLowerCase().includes(query)) return false;
   if (st.filter === 'all') return true;
   if (st.filter === 'rejected') return row.stage.endsWith('rejected');
   return row.stage === st.filter;
@@ -105,19 +117,20 @@ function renderDash(force) {
   const rows = d.applications.filter(matches);
   put($('#rows'), rows.length ? rows.map(r => {
     const [label, color] = STAGE[r.stage];
-    return `<div class="rowi" data-open="${esc(r.application_id)}">
+    return `<button type="button" class="rowi" data-open="${esc(r.application_id)}">
       <span class="dot ${color} ${r.stage === 'needs_review' ? 'live' : ''}" title="${label}"></span>
       <span><b>${esc(r.name)}</b><div class="id">${esc(r.application_id)}</div></span>
       <span class="num hide-s">${inr(r.amount_inr)} <span class="muted">· ${r.tenure_months}m</span></span>
       <span class="hide-s"><span class="badge ${color}">${label}</span></span>
       <span class="muted hide-s" style="font-size:14px">${esc(r.reason)}</span>
-      <span class="when">${ago(r.updated_at)}</span></div>`;
+      <span class="when">${ago(r.updated_at)}</span></button>`;
   }).join('') : '<div class="empty">No applications</div>');
 }
 
 /* ── Detail drawer ──────────────────────────────────────────────────── */
 async function loadDetail(id, quiet) {
-  try { st.detail = await api('/api/v1/manager/applications/' + encodeURIComponent(id)); renderDetail(); }
+  const request = ++detailRequest;
+  try { const detail = await api('/api/v1/manager/applications/' + encodeURIComponent(id)); if (request !== detailRequest || st.open !== id || (quiet && st.panel)) return; st.detail = detail; renderDetail(); }
   catch (e) { if (!quiet) toast(e.message, true); }
 }
 function openDrawer(id) {
@@ -125,10 +138,10 @@ function openDrawer(id) {
   $('#drawer').classList.remove('hidden'); $('#shade').classList.remove('hidden');
   put($('#drawer'), '<div class="dbody muted">Loading…</div>'); loadDetail(id);
 }
-function closeDrawer() { st.open = null; st.panel = null; $('#drawer').classList.add('hidden'); $('#shade').classList.add('hidden'); }
+function closeDrawer() { detailRequest++; st.open = null; st.detail = null; st.panel = null; $('#drawer').classList.add('hidden'); $('#shade').classList.add('hidden'); }
 
 function renderDetail() {
-  const d = st.detail; if (!d) return;
+  const d = st.detail; if (!d || !st.open || d.application_id !== st.open) return;
   const [label, color] = STAGE[d.stage], n = d.numbers, a = d.applicant;
   const risk = n.default_probability == null ? 'N/A' : `${pct(n.default_probability * 100)} <span class="muted">/ limit ${pct(n.pd_limit * 100)}</span>`;
   let actions = '';
@@ -137,7 +150,7 @@ function renderDetail() {
       <p style="margin:0 0 10px"><b>${esc(d.reason)}</b></p>
       ${guide(d.guidance)}
       <div class="acts">
-        <button class="btn" data-panel="approve">Approve</button><button class="btn red" data-panel="reject">Reject</button>
+        <button class="btn" data-panel="approve" ${d.can_approve ? '' : 'disabled title="All required checks must pass before approval"'}>Approve</button><button class="btn red" data-panel="reject">Reject</button>
         ${d.can_contact ? `<button class="btn ghost" data-panel="ask">Ask borrower</button><button class="btn ghost" data-panel="offer">Offer new terms</button>` : ''}
       </div>${panel(d)}</div>`;
   }
@@ -190,15 +203,18 @@ function panel(d) {
     if (!st.options) return `<div class="panel muted">${spin} Finding terms that pass all checks…</div>`;
     if (!st.options.options.length) return `<div class="panel"><p class="muted" style="margin:0 0 10px">${esc(st.options.note)}</p><button class="btn ghost" data-act="cancel">Close</button></div>`;
     return `<div class="panel">${st.options.options.map(o => `<label class="opt ${st.pick === o.option ? 'on' : ''}"><input type="radio" name="opt" value="${o.option}" ${st.pick === o.option ? 'checked' : ''}>
-      <span style="flex:1"><b>${inr(o.amount_inr)}</b> · ${o.tenure_months} months</span><span class="muted">EMI ${inr(o.monthly_emi_inr)}</span></label>`).join('')}
+      <span style="flex:1"><b>${inr(o.amount_inr)}</b> · ${o.tenure_months} months
+      ${o.cost ? `<small class="offer-cost">Fees ${inr(o.cost.assumed_fees_inr)} · Interest ${inr(o.cost.estimated_interest_inr)} · Total ${inr(o.cost.estimated_total_instalments_inr + o.cost.assumed_fees_inr)}</small>` : ''}</span><span class="muted">EMI ${inr(o.monthly_emi_inr)}</span></label>`).join('')}
+      <p class="muted offer-cost">Conditional estimate. The borrower must review the changed costs; acceptance re-runs the checks and returns the case to the manager.</p>
       <div class="row" style="margin-top:12px"><button class="btn" data-act="send-offer" ${st.busy ? 'disabled' : ''}>${spin || 'Send offer'}</button><button class="btn ghost" data-act="cancel">Cancel</button></div></div>`;
   }
   return '';
 }
 
 async function act(fn, done) {
+  const id = st.open;
   st.busy = true; renderDetail();
-  try { await fn(); if (done) toast(done); st.panel = null; st.options = null; await loadDash(true); }
+  try { const detail = await fn(); if (done) toast(done); if (st.open === id) { st.detail = detail; st.panel = null; st.options = null; } await loadDash(true); }
   catch (e) { toast(e.message, true); }
   st.busy = false; renderDetail();
 }
@@ -213,8 +229,9 @@ document.addEventListener('click', async e => {
   if (p) {
     st.panel = st.panel === p.dataset.panel ? null : p.dataset.panel; st.options = null; st.pick = 0; renderDetail();
     if (st.panel === 'offer') {
-      try { st.options = await api(`/api/v1/manager/applications/${encodeURIComponent(st.open)}/offer-options`, { method: 'POST' }); }
-      catch (err) { toast(err.message, true); st.panel = null; }
+      const id = st.open;
+      try { const options = await api(`/api/v1/manager/applications/${encodeURIComponent(id)}/offer-options`, { method: 'POST' }); if (st.open === id && st.panel === 'offer') st.options = options; }
+      catch (err) { toast(err.message, true); if (st.open === id) st.panel = null; }
       renderDetail();
     }
     return;
@@ -227,14 +244,14 @@ document.addEventListener('click', async e => {
   if (a === 'decide') {
     const form = $('#pform'), decision = e.target.closest('[data-act]').dataset.decision;
     const body = { decision, reason: form.reason.value, note: form.note.value.trim() };
-    return act(async () => { st.detail = await api(base() + '/decision', { method: 'POST', body }); }, decision === 'APPROVED' ? 'Approved' : 'Rejected');
+    return act(() => api(base() + '/decision', { method: 'POST', body }), decision === 'APPROVED' ? 'Approved' : 'Rejected');
   }
   if (a === 'ask') {
     const message = $('#pform').message.value.trim();
     if (message.length < 10) return toast('Write a short message (10+ characters)', true);
-    return act(async () => { st.detail = await api(base() + '/ask', { method: 'POST', body: { message } }); }, 'Sent to borrower');
+    return act(() => api(base() + '/ask', { method: 'POST', body: { message } }), 'Sent to borrower');
   }
-  if (a === 'send-offer') return act(async () => { st.detail = await api(base() + '/offer', { method: 'POST', body: { run_id: st.options.run_id, option: st.pick } }); }, 'Offer sent');
+  if (a === 'send-offer') return act(() => api(base() + '/offer', { method: 'POST', body: { run_id: st.options.run_id, option: st.pick } }), 'Offer sent');
   if (a === 'resolve') {
     const r = st.resume, form = $('#resolve');
     r.note = form.note.value.trim(); r.reference = form.reference.value.trim();
@@ -271,6 +288,7 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'application-search') { query = e.target.value.trim().toLowerCase(); if (st.dash) renderDash(); return; }
   const form = e.target.closest('#resolve'); if (!form) return;
   st.resume[e.target.name] = e.target.value;
 });

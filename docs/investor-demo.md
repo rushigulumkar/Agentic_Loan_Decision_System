@@ -18,8 +18,14 @@ terminal running; Ctrl+C stops it. Windows users can also run `./Start-InvestorD
 to take its port. Each launch creates a fresh isolated session database and policy
 snapshot under `data/investor-demo/<session-id>/`. The old `/console/` URL redirects to `/manager/`.
 
-The terminal prints four seeded borrower logins (application ID + PIN). They are also
+The terminal prints 24 seeded borrower logins (application ID + PIN): the four original
+walkthrough cases and [20 additional scenarios](demo-applications.md). They are also
 returned by `GET /demo/session` as `seeded_applicants`.
+
+On the borrower home page, **Explore the demo** opens any seeded application's status
+without copying IDs or PINs. On the manager page, **Find an application** searches names,
+IDs and reasons (for example, `Demo 10` or `Income`). These fixtures are recreated on
+every demo restart through the real borrower APIs; outcomes are never hardcoded.
 
 | Seeded applicant | Outcome | Shows |
 | --- | --- | --- |
@@ -173,10 +179,24 @@ For an explicitly authorized hosted check:
 python -m demo.smoke --url https://YOUR-OBSERVED-SERVICE.onrender.com --allow-hosted-demo
 ```
 
-This flag allows only HTTPS Render subdomains whose session identifies itself as
-hosted and synthetic. It never enables testing arbitrary production endpoints.
+The full live Vercel workflow can also be checked explicitly:
+
+```powershell
+python -m demo.smoke --url https://loan-intelligence-xi.vercel.app --allow-hosted-demo
+```
+
+This flag allows HTTPS Render subdomains and the exact Loan Intelligence Vercel
+origin, and requires a hosted synthetic session. It rejects unrelated Vercel sites,
+credentials in URLs, paths, query strings and arbitrary production endpoints.
 The check changes synthetic data; redeploy without source changes afterward for a
 clean presentation. No real scores, approval rates or investment returns are claimed.
+
+The check verifies all 24 seeded applications, matching borrower/manager status,
+quotes, direct approval, ask/update/approve, product-priced offers (accept/approve
+and decline/reject), idempotency, recourse, drift routing, blocked premature resume,
+and recovery through the manager API. Four Node regression checks exercise delayed
+frontend responses, consumed bank links and drawer navigation. Portal offers display
+fees and total cost, use product amount steps, and reject changed product pricing.
 
 GitHub Actions now runs lending tests and a separate Linux job that starts the
 exact pinned Render environment and executes the investor workflow. Deployments

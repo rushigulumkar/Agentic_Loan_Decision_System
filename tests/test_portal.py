@@ -115,6 +115,21 @@ def test_duplicate_submission_is_refused(client, monkeypatch):
     assert client.post("/api/v1/applicant/applications", json={**PERSON, "request_key": key}).status_code == 409
 
 
+def test_stale_offer_pricing_cannot_be_accepted(client, monkeypatch):
+    from utils.db_utils import SessionLocal
+    from utils.review_models import ApplicantFile
+    evaluator=engine(monkeypatch,lambda data:"REVIEW")
+    created=apply(client)
+    with SessionLocal() as db:
+        file=db.get(ApplicantFile,created["application_id"])
+        file.offer={"status":"PENDING","product_sha256":"outdated-product"}
+        db.commit()
+    result=client.post(f"/api/v1/applicant/applications/{created['application_id']}/offer",json={
+        "pin":created["pin"],"request_id":uuid.uuid4().hex,"accept":True})
+    assert result.status_code==409 and "pricing" in result.json()["detail"]
+    assert evaluator.call_count==1
+
+
 # ── Loan manager page ──────────────────────────────────────────────────────
 
 def test_ask_update_and_approve_round_trip(client, monkeypatch):

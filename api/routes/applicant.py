@@ -277,6 +277,10 @@ async def answer_offer(application_id: str, body: OfferAnswer, db: Session = Dep
     offer = dict(file.offer or {})
     if offer.get("status") != "PENDING" or case.status in ("AUTO_DECIDED", "RESOLVED"):
         raise HTTPException(409, "There is no open offer")
+    if body.accept:
+        from rules.policy_evidence import digest
+        if offer.get("product_sha256")!=digest(portal.load_product()):
+            raise HTTPException(409,"Offer pricing has changed. Ask the loan manager for updated terms.")
     offer.update(status="ACCEPTED" if body.accept else "DECLINED", answered_at=datetime.utcnow().isoformat() + "Z")
     if body.accept:
         await recheck(db, case, offer["application"], tenant, body.request_id, "OFFER_ACCEPTED",

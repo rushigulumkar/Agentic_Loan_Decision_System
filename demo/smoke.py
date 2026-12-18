@@ -5,17 +5,12 @@ python -m demo.smoke --url http://127.0.0.1:8765
 import argparse
 import json
 import uuid
-from urllib.parse import urlparse
 import httpx
+from demo.targets import validate_target, VERCEL_DEMO_HOST
 
 
 def exercise(url,*,allow_hosted_demo=False):
-    parsed=urlparse(url)
-    local=parsed.hostname in {"127.0.0.1","localhost"} and parsed.scheme=="http"
-    hosted=(allow_hosted_demo and parsed.scheme=="https" and parsed.hostname is not None
-            and parsed.hostname.endswith(".onrender.com") and parsed.username is None and parsed.password is None)
-    if not local and not hosted:
-        raise ValueError("Use loopback, or explicitly allow a hosted HTTPS Render synthetic demo")
+    parsed,local=validate_target(url,allow_hosted_demo=allow_hosted_demo)
     with httpx.Client(base_url=url,timeout=90,trust_env=False) as client:
         session=client.get("/demo/session").json()
         if session.get("mode")!="SYNTHETIC_DEMO":raise ValueError("Refusing to change a non-demo workspace")
@@ -25,7 +20,15 @@ def exercise(url,*,allow_hosted_demo=False):
             response=client.request(method,path,json=body,headers=headers)
             if response.status_code!=200:raise AssertionError(f"{method} {path}: {response.status_code}: {response.text}")
             return response.json()
-        frontend_enabled = bool(client.get("/").json().get("borrower_page"))
+        seeds=session.get("seeded_applicants",[])
+        assert len(seeds)==24 and len({s["application_id"] for s in seeds})==24
+        assert len([s for s in seeds if s["name"].startswith("Demo ")])==20
+        for seed in seeds:
+            view=call("POST","/api/v1/applicant/status",{"application_id":seed["application_id"],"pin":seed["pin"]})
+            detail=call("GET","/api/v1/manager/applications/"+seed["application_id"])
+            assert view["stage"]==detail["stage"] and view["name"]==seed["name"]
+            assert detail["numbers"]["requested_amount_inr"]==seed["amount_inr"]
+        frontend_enabled = parsed.hostname == VERCEL_DEMO_HOST or bool(client.get("/").json().get("borrower_page"))
         for path in ("/apply/","/apply/apply.js","/apply/apply.css","/manager/","/manager/manager.js","/manager/manager.css","/assets/base.css"):
             response=client.get(path);assert response.status_code==(200 if frontend_enabled else 404),path
         if frontend_enabled:
@@ -70,17 +73,15 @@ def exercise(url,*,allow_hosted_demo=False):
         assert recourse["options"],recourse
         shifted=call("POST","/demo/cohort/shift")
         assert shifted["report"]["status"]=="CONCERN"
+        premature=client.post("/api/v1/manager/model-health/resolve",json={"note":"Still checking the synthetic drift scenario.","reference":"demo:premature-resume"})
+        assert premature.status_code==409
         held=application("healthy")
         assert held["decision"]=="REVIEW_REQUIRED" and "MONITORING_ACTIVE_ALERT" in held["decision_record"]["reason_codes"]
         recovered=call("POST","/demo/cohort/recovery")
         assert recovered["report"]["status"]=="MEASURED"
-        for alert in call("GET","/api/v1/monitoring/alerts")["alerts"]:
-            if alert["status"]!="OPEN":continue
-            deployment=call("GET","/api/v1/monitoring")["deployments"][0]
-            call("POST",f"/api/v1/monitoring/alerts/{alert['alert_id']}/resolve",{
-                "request_id":uuid.uuid4().hex,"deployment_id":deployment["deployment_id"],"expected_generation":deployment["generation"],
-                "clean_report_id":recovered["report"]["report_id"],"justification":"Investigated synthetic cohort shift and verified the complete recovery window.",
-                "evidence_refs":["urn:synthetic-demo:recovery-smoke"]})
+        resumed=call("POST","/api/v1/manager/model-health/resolve",{
+            "note":"Investigated synthetic drift and verified the complete recovery window.","reference":"demo:verified-recovery"})
+        assert resumed["status"]=="RUNNING" and resumed["rechecked"]>=1
         assert not [a for a in call("GET","/api/v1/monitoring/alerts")["alerts"] if a["status"]=="OPEN"]
         held_id=held["decision_record"]["application_id"]
         case=call("GET","/api/v1/review-cases/"+held_id)
@@ -90,9 +91,11 @@ def exercise(url,*,allow_hosted_demo=False):
         review(held_id,"ACCEPT")
         events=call("GET","/api/v1/monitoring/events")["events"]
         assert events
-        return {"synthetic_only":True,"scenarios":{k:v["decision"] for k,v in outcomes.items()},
+        return {"synthetic_only":True,"seeded_applications_verified":len(seeds),"additional_scenarios":20,
+            "scenarios":{k:v["decision"] for k,v in outcomes.items()},
             "idempotent_replays":True,"verified_recourse_options":len(recourse["options"]),"shift_alerts_and_review_routing":True,
-            "evidenced_resolution_and_reevaluation":True,"borrower_and_manager_pages":portal,"governance_events":len(events)}
+            "evidenced_resolution_and_reevaluation":True,"premature_resume_blocked":True,
+            "borrower_and_manager_pages":portal,"governance_events":len(events)}
 
 
 def exercise_portal(call):
@@ -126,13 +129,43 @@ def exercise_portal(call):
     assert call("POST","/api/v1/applicant/status",{"application_id":identifier,"pin":pin})["status"]=="APPROVED"
     counts=call("GET","/api/v1/manager/dashboard")["counts"]
     assert counts["applied"]==sum(counts[k] for k in ("in_process","auto_approved","auto_rejected","needs_review","manager_approved","manager_rejected"))
-    return {"auto_approved":True,"ask_update_approve":True}
+    # Revised offers must use actual product amounts/fees, expose costs, and
+    # return to the reviewer after acceptance rather than silently granting credit.
+    for accept in (True,False):
+        tight={"monthly_income_inr":100000,"existing_monthly_obligations_inr":10000,"essential_monthly_expenses_inr":55000}
+        link=call("POST","/api/v1/applicant/bank-link",{**tight,"consent":True})["link_id"]
+        created=call("POST","/api/v1/applicant/applications",{**person,**tight,"request_key":uuid.uuid4().hex,
+            "full_name":"Smoke Offer "+("Accept" if accept else "Decline"),"id_number":demo_pan(795,825,"SMKPC" if accept else "SMKPD"),
+            "requested_amount_inr":300000,"tenure_months":36,"bank_link_id":link})
+        identifier,pin=created["application_id"],created["pin"]
+        assert created["status"]["status"]=="IN_REVIEW"
+        options=call("POST",f"/api/v1/manager/applications/{identifier}/offer-options")
+        assert options["options"],options
+        for option in options["options"]:
+            quote=call("GET",f"/api/v1/applicant/quote?amount={option['amount_inr']}&tenure={option['tenure_months']}")
+            assert abs(option["cost"]["assumed_fees_inr"]-quote["processing_fee_inr"]-quote["other_charges_inr"])<.01
+        chosen=options["options"][0]
+        call("POST",f"/api/v1/manager/applications/{identifier}/offer",{"run_id":options["run_id"],"option":chosen["option"]})
+        view=call("POST","/api/v1/applicant/status",{"application_id":identifier,"pin":pin})
+        assert view["status"]=="OFFER" and view["offer"]["conditions"] and view["offer"]["cost"]
+        answered=call("POST",f"/api/v1/applicant/applications/{identifier}/offer",{"pin":pin,"request_id":uuid.uuid4().hex,"accept":accept})
+        assert answered["status"]=="IN_REVIEW"
+        detail=call("GET",f"/api/v1/manager/applications/{identifier}")
+        if accept:
+            assert detail["can_approve"] and answered["loan"]["amount_inr"]==chosen["amount_inr"]
+            decision={"decision":"APPROVED","reason":"VERIFIED_AFTER_REVIEW","note":"Changed terms and all checks reviewed."}
+        else:
+            assert not detail["can_approve"] and detail["offer"]["status"]=="DECLINED"
+            decision={"decision":"REJECTED","reason":"LOW_AFFORDABILITY","note":"Borrower declined the affordable alternative."}
+        call("POST",f"/api/v1/manager/applications/{identifier}/decision",decision)
+        assert call("POST","/api/v1/applicant/status",{"application_id":identifier,"pin":pin})["status"]==decision["decision"]
+    return {"auto_approved":True,"ask_update_approve":True,"repriced_offer_accept_approve":True,"offer_decline_reject":True}
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url",default="http://127.0.0.1:8765")
-    parser.add_argument("--allow-hosted-demo",action="store_true",help="Allow only an identified HTTPS .onrender.com synthetic demo")
+    parser.add_argument("--allow-hosted-demo",action="store_true",help="Allow an identified HTTPS Render demo or the exact Loan Intelligence Vercel origin")
     args=parser.parse_args()
     print(json.dumps(exercise(args.url,allow_hosted_demo=args.allow_hosted_demo),indent=2))
 

@@ -24,6 +24,8 @@ jobs:
       - name: Validate lending controls
         # Legacy approval-dataset checks need generated files intentionally absent from Git.
         run: python -m pytest tests/ --ignore=tests/test_pipeline.py -q --tb=short
+      - name: Check frontend workflow races
+        run: node --test tests/frontend_workflow.test.mjs
 
   hosted-demo:
     runs-on: ubuntu-latest

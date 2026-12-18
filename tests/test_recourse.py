@@ -89,6 +89,20 @@ def test_verified_amount_and_tenure_options_show_interest_tradeoff(base,evaluato
         assert "proposed_emi_inr" not in candidate
 
 
+def test_borrower_offer_candidates_use_product_steps_and_fees_before_evaluation(base,evaluator):
+    from api.portal import prepare_offer_candidate, quote
+    report=recourse.generate_recourse(base,prior(base),request(),evaluator,candidate_preparer=prepare_offer_candidate)
+    assert report["options"]
+    for option in report["options"]:
+        cost=option["cost"]
+        priced=quote(cost["principal_inr"],cost["tenure_months"])
+        assert cost["assumed_fees_inr"]==priced["processing_fee_inr"]+priced["other_charges_inr"]
+    for call in evaluator.evaluate_application.call_args_list:
+        candidate=call.args[0]
+        priced=quote(candidate["requested_amount_inr"],candidate["tenure_months"])
+        assert candidate["processing_fee_inr"]==priced["processing_fee_inr"]
+
+
 def test_whole_debt_quote_cash_budget_and_closure_conditions(base,evaluator):
     base.update(existing_monthly_obligations_inr=25000,monthly_income_inr=60000)
     quote={"debt_id":"debt-1","settlement_amount_inr":50000,"prepayment_fee_inr":1000,

@@ -25,7 +25,15 @@ def replay(db,principal,application_id,request_id,hashed):
 @router.post("/review-cases/{application_id}/recourse")
 async def propose(application_id:str,body:RecourseRequest,
     principal:Principal=Depends(require("integrator","reviewer","supervisor")),db:Session=Depends(get_db)):
-    hashed=payload_hash(body.model_dump(mode="json"))
+    return await create_proposal(application_id,body,principal,db)
+
+
+async def create_proposal(application_id,body,principal,db,*,borrower_product=None):
+    from functools import partial
+    from api.portal import prepare_offer_candidate, load_product
+    from rules.policy_evidence import digest
+    candidate_preparer=partial(prepare_offer_candidate,product=borrower_product) if borrower_product else None
+    hashed=payload_hash({"request":body.model_dump(mode="json"),"borrower_product":borrower_product}) if borrower_product else payload_hash(body.model_dump(mode="json"))
     cached=replay(db,principal,application_id,body.request_id,hashed)
     if cached:return cached
     case=get_case(db,application_id,principal)
@@ -35,7 +43,7 @@ async def propose(application_id:str,body:RecourseRequest,
     from api.routes.evaluate import _get_orchestrator
     try:
         report=await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(None,
-            lambda:generate_recourse(application,original,body,_get_orchestrator())),timeout=90)
+            lambda:generate_recourse(application,original,body,_get_orchestrator(),candidate_preparer=candidate_preparer)),timeout=90)
     except asyncio.TimeoutError:
         raise HTTPException(503,"Recourse verification timed out; no options were recorded. Retry the same request ID.")
     except Exception:
@@ -43,6 +51,12 @@ async def propose(application_id:str,body:RecourseRequest,
     identifier=uuid.uuid4().hex
     report.update(run_id=identifier,application_id=application_id,base_version=body.expected_version)
     report["input_constraints"]=body.model_dump(mode="json")
+    if borrower_product is not None:
+        if digest(load_product())!=digest(borrower_product):
+            raise HTTPException(409,"Product pricing changed during search. Find options again.")
+        report["borrower_product"]=borrower_product
+        report["borrower_product_sha256"]=digest(borrower_product)
+        report["assumptions"][0]="Borrower product amount steps and current product fees applied before every full decision check."
     try:
         from agents.decision_engine import parse_record
         from utils.cashflow_store import fence_assessment

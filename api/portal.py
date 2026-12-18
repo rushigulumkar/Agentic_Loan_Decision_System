@@ -119,6 +119,16 @@ def quote(amount: float, months: int, product: Optional[dict] = None) -> dict:
 
 # ── PIN ────────────────────────────────────────────────────────────────────
 
+def prepare_offer_candidate(application,product=None):
+    """Use the borrower product's amount steps and actual fees before verification."""
+    product=product or load_product()
+    amount=math.floor(application["requested_amount_inr"]/product["amount_step_inr"])*product["amount_step_inr"]
+    priced=quote(amount,application["tenure_months"],product)
+    return {**application,"requested_amount_inr":amount,
+            "interest_rate_annual_pct":priced["interest_rate_annual_pct"],"interest_type":priced["interest_type"],
+            "processing_fee_inr":priced["processing_fee_inr"],"other_charges_inr":priced["other_charges_inr"],
+            "apr_pct":priced["apr_pct"]}
+
 def new_pin() -> str:
     return f"{secrets.randbelow(10**6):06d}"
 
@@ -396,6 +406,7 @@ def borrower_view(case, file) -> dict:
         offer = file.offer
         view.update(status="OFFER", headline="New offer", offer={k: offer[k] for k in
                     ("amount_inr", "tenure_months", "monthly_emi_inr", "interest_rate_annual_pct")})
+        view["offer"].update(cost=offer.get("cost"),conditions=offer.get("conditions",[]))
     else:
         view.update(status="IN_REVIEW", headline="A loan manager is reviewing")
     return view
@@ -470,7 +481,7 @@ def guidance(case) -> dict:
         lower = message.lower()
         if "bureau" in lower:
             return {"needed": [message], "action": "Nothing the borrower can send changes the credit score. "
-                    "Reject, or approve as an exception with a reason.", "ask": None}
+                    "Approval is blocked until the lender's required checks pass. Reject with a recorded reason, or obtain a corrected bureau report through the lender.", "ask": None}
         if "foir" in lower:
             line = (f"Existing EMIs {rupees(data.get('existing_monthly_obligations_inr'))} + new EMI "
                     f"{rupees(metrics.get('proposed_emi_inr'))} on income {rupees(data.get('monthly_income_inr'))}")

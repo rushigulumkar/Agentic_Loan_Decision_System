@@ -7,7 +7,9 @@ Two pages, plain HTML, CSS and JavaScript:
 - `shared/base.css` — shared styles, served at `/assets/base.css`.
 
 The isolated synthetic demo (`python -m demo.run --port 8765`) serves both pages with
-seeded applicants. See [the investor demo guide](../docs/investor-demo.md)
+24 seeded applicants (the original four plus [20 scenarios](../docs/demo-applications.md)).
+The borrower home page has a sample-status picker and the manager list has name/ID/reason search.
+See [the investor demo guide](../docs/investor-demo.md)
 and [human review](../docs/human-review.md).
 
 ## Vercel frontend, Render API

@@ -17,7 +17,8 @@ from agents.cashflow import Statement,provider_signature,month_start_shift
 from monitoring.metrics import build_baseline,group_values
 from monitoring.service import run_monitoring
 from rules.policy_evidence import digest
-from demo.identity import synthetic_identity,demo_pan
+from demo.identity import synthetic_identity
+from demo.catalog import EXTRA_SEEDS, seed_body
 
 TENANT="synthetic-investor-demo"
 
@@ -157,22 +158,22 @@ def create_app(context):
             # labelled historical monitoring fixtures. No fabricated API success responses are used.
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://testserver",timeout=60) as client:
                 context["seeded_applicants"]=[]
-                for index,seed in enumerate(SEEDS):
+                for index,seed in enumerate((*SEEDS,*EXTRA_SEEDS)):
                     income,emis,expenses=seed["money"];amount,tenure=seed["loan"]
                     figures={"monthly_income_inr":income,"existing_monthly_obligations_inr":emis,"essential_monthly_expenses_inr":expenses}
                     link=None
                     if seed["bank"]:
-                        linked=await client.post("/api/v1/applicant/bank-link",json={**figures,"consent":True})
+                        bank_figures=seed["bank"] if isinstance(seed["bank"],dict) else figures
+                        linked=await client.post("/api/v1/applicant/bank-link",json={**bank_figures,"consent":True})
                         if linked.status_code!=200:raise RuntimeError("Demo seed bank link failed: "+linked.text)
                         link=linked.json()["link_id"]
-                    result=await client.post("/api/v1/applicant/applications",json={**figures,"request_key":"demo-seed-"+str(index),
-                        "full_name":seed["full_name"],"age_years":35,"gender":seed["gender"],"pin_code":"400001",
-                        "employment_type":"salaried","id_type":"PAN","id_number":demo_pan(*seed["pan"]),"pep":False,
-                        "kfs_acknowledged":True,"bank_link_id":link,"requested_amount_inr":amount,"tenure_months":tenure})
+                    result=await client.post("/api/v1/applicant/applications",json=seed_body(seed,index,link))
                     if result.status_code!=200:raise RuntimeError("Demo seed application failed: "+result.text)
                     body=result.json()
                     context["seeded_applicants"].append({"name":seed["full_name"],"application_id":body["application_id"],
-                        "pin":body["pin"],"status":body["status"]["status"]})
+                        "pin":body["pin"],"status":body["status"]["status"],
+                        "scenario":seed.get("scenario","Original walkthrough"),
+                        "amount_inr":amount,"tenure_months":tenure,"monthly_income_inr":income})
                 print("Seeded borrower logins (synthetic):",", ".join(f"{x['name']} {x['application_id']} PIN {x['pin']}" for x in context["seeded_applicants"]),flush=True)
             yield
     app.router.lifespan_context=lifespan

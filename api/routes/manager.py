@@ -184,6 +184,7 @@ def detail(application_id: str, principal: Principal = Depends(manager), db: Ses
         "message": file.message if file else None,
         "offer": {k: v for k, v in (file.offer or {}).items() if k != "application"} if file and file.offer else None,
         "can_decide": not decided,
+        "can_approve":not decided and record["decision"]=="APPROVED" and all(c["status"]=="PASS" for c in record.get("checks",[])),
         "can_contact": (not decided) and file is not None,
     }
 
@@ -230,15 +231,17 @@ def ask(application_id: str, body: Ask, principal: Principal = Depends(manager),
 @router.post("/applications/{application_id}/offer-options")
 async def offer_options(application_id: str, principal: Principal = Depends(manager), db: Session = Depends(get_db)):
     from agents.recourse import RecourseRequest
-    from api.routes.recourse import propose
+    from api.routes.recourse import create_proposal
     if files_for(db, principal.tenant_id, [application_id]).get(application_id) is None:
         raise HTTPException(409, "This applicant can't be contacted through the borrower page")
     case = open_for_action(db, principal, application_id)
     amount = float(case.application_data.get("requested_amount_inr") or 0)
-    report = await propose(application_id, RecourseRequest(request_id=uuid.uuid4().hex, expected_version=case.version,
-        minimum_net_disbursement_inr=max(1000.0, round(amount * .25, -3))), principal, db)
+    report = await create_proposal(application_id, RecourseRequest(request_id=uuid.uuid4().hex, expected_version=case.version,
+        minimum_net_disbursement_inr=max(1000.0, round(amount * .25, -3))), principal, db,
+        borrower_product=portal.load_product())
     options = [{"option": i, "amount_inr": o["cost"]["principal_inr"], "tenure_months": o["cost"]["tenure_months"],
-                "monthly_emi_inr": o["cost"]["monthly_emi_inr"]} for i, o in enumerate(report["options"])]
+                "monthly_emi_inr": o["cost"]["monthly_emi_inr"],"cost":o["cost"],
+                "conditions":o["remaining_conditions"]} for i, o in enumerate(report["options"])]
     return {"run_id": report["run_id"], "options": options,
             "note": None if options else "No smaller amount or longer tenure passes the checks."}
 
@@ -256,9 +259,14 @@ def send_offer(application_id: str, body: SendOffer, principal: Principal = Depe
         raise HTTPException(409, "Application changed. Find options again.")
     chosen = run.report["options"][body.option]
     cost = chosen["cost"]
+    from rules.policy_evidence import digest
+    if run.report.get("borrower_product_sha256")!=digest(portal.load_product()):
+        raise HTTPException(409,"Product pricing changed. Find options again.")
     file.offer = {"status": "PENDING", "run_id": run.id, "option": body.option, "sent_at": datetime.utcnow().isoformat() + "Z",
                   "amount_inr": cost["principal_inr"], "tenure_months": cost["tenure_months"],
                   "monthly_emi_inr": cost["monthly_emi_inr"], "interest_rate_annual_pct": cost["annual_rate_pct"],
+                  "cost":cost,"conditions":chosen["remaining_conditions"],
+                  "product_sha256":run.report["borrower_product_sha256"],
                   "application": chosen["scenario_application"]}
     db.commit()
     return detail(application_id, principal, db)

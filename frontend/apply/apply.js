@@ -12,7 +12,7 @@ const st = {
        monthly_income_inr:'', existing_monthly_obligations_inr:'', essential_monthly_expenses_inr:'',
        requested_amount_inr:300000, tenure_months:36 },
   kfs:false, consent:false, link:null, key:uid(),
-  access:null, status:null, upd:null, poll:null,
+  access:null, status:null, upd:null, poll:null, navigation:0, statusRequest:0, demos:[],
 };
 
 async function api(path, opt = {}) {
@@ -33,11 +33,24 @@ function toast(text, bad) {
   document.body.appendChild(t); setTimeout(() => t.remove(), 3200);
 }
 
-function go(view) { st.view = view; st.err = ''; clearInterval(st.poll); st.poll = null; render(); window.scrollTo(0, 0); }
+function go(view) {
+  st.navigation++; st.statusRequest++; st.view = view; st.err = '';
+  clearInterval(st.poll); st.poll = null;
+  if (view === 'home') { st.access = null; st.status = null; st.upd = null; st.link = null; st.consent = false; }
+  render(); window.scrollTo(0, 0);
+}
 
 /* ── Render ─────────────────────────────────────────────────────────── */
 function render() {
-  if (st.view === 'home') { app.innerHTML = $('#t-home').innerHTML; return; }
+  if (st.view === 'home') {
+    app.innerHTML = $('#t-home').innerHTML;
+    if (st.demos.length) app.insertAdjacentHTML('beforeend', `
+      <section class="card demo-cases"><h2>Explore the demo</h2>
+      <p class="muted">${st.demos.length} fictional applications with different income, loan and evidence scenarios. No real bank connection.</p>
+      <label class="field"><span>Sample application</span><select id="demo-case">${st.demos.map((d,i) => `<option value="${i}">${esc(d.name)} · ${esc(d.scenario || '')}</option>`).join('')}</select></label>
+      <button class="btn" data-act="demo-open">Open sample status</button></section>`);
+    return;
+  }
   if (st.view === 'apply') return renderApply();
   if (st.view === 'done') return renderDone();
   if (st.view === 'track') return renderTrack();
@@ -149,8 +162,8 @@ function validate(step) {
   }
   if (step === 2) {
     if (!n(f.monthly_income_inr) || +f.monthly_income_inr <= 0) return 'Enter your monthly income';
-    if (!n(f.existing_monthly_obligations_inr)) return 'Enter existing EMIs (0 if none)';
-    if (!n(f.essential_monthly_expenses_inr)) return 'Enter monthly living expenses';
+    if (!n(f.existing_monthly_obligations_inr) || +f.existing_monthly_obligations_inr < 0) return 'Enter existing EMIs (0 if none)';
+    if (!n(f.essential_monthly_expenses_inr) || +f.essential_monthly_expenses_inr < 0) return 'Enter monthly living expenses (0 or above)';
   }
   if (step === 3 && !st.kfs) return 'Please read and accept the Key Fact Statement';
   return '';
@@ -161,10 +174,11 @@ const figures = o => ({ monthly_income_inr: +o.monthly_income_inr, existing_mont
 
 async function connectBank(obj, extra = {}) {
   if (!st.consent) { st.err = 'Tick the consent box first'; return render(); }
+  const navigation = st.navigation; st.statusRequest++;
   st.busy = true; st.err = ''; render();
-  try { const r = await api('/bank-link', { method: 'POST', body: { ...figures(obj), consent: true, ...extra } }); st.link = r.link_id; }
+  try { const r = await api('/bank-link', { method: 'POST', body: { ...figures(obj), consent: true, ...extra } }); if (navigation === st.navigation) st.link = r.link_id; }
   catch (e) { st.err = e.message; }
-  st.busy = false; render();
+  st.busy = false; if (navigation === st.navigation) render();
 }
 
 async function submit() {
@@ -177,6 +191,7 @@ async function submit() {
       pep: f.pep === true || f.pep === 'true', ...figures(f), requested_amount_inr: +f.requested_amount_inr,
       tenure_months: +f.tenure_months, kfs_acknowledged: true, bank_link_id: st.link } });
     st.access = { application_id: r.application_id, pin: r.pin }; st.status = r.status; st.busy = false;
+    st.link = null; st.consent = false; st.upd = null;
     go('done');
   } catch (e) { st.busy = false; st.err = e.message; render(); }
 }
@@ -206,12 +221,17 @@ function renderTrack() {
 }
 
 async function loadStatus(quiet) {
-  try { st.status = await api('/status', { method: 'POST', body: st.access }); if (!quiet || !st.upd) renderStatus(); }
-  catch (e) { if (!quiet) { st.err = e.message; st.view = 'track'; renderTrack(); } }
+  if (st.view !== 'status' || !st.access || (quiet && st.busy)) return;
+  const navigation = st.navigation, request = ++st.statusRequest, access = st.access;
+  try {
+    const status = await api('/status', { method: 'POST', body: access });
+    if (st.navigation !== navigation || st.view !== 'status' || request !== st.statusRequest || st.access !== access) return;
+    st.status = status; if (!quiet || !st.upd) renderStatus();
+  } catch (e) { if (!quiet && st.navigation === navigation && request === st.statusRequest) { st.err = e.message; st.view = 'track'; renderTrack(); } }
 }
 
 function renderStatus() {
-  const v = st.status; if (!v) return;
+  const v = st.status; if (!v || st.view !== 'status') return;
   const final = v.status === 'APPROVED' || v.status === 'REJECTED';
   const icons = { APPROVED: '✓', REJECTED: '✕', IN_REVIEW: '⋯', INFO_NEEDED: '!', OFFER: '₹' };
   let extra = '';
@@ -219,7 +239,10 @@ function renderStatus() {
   if (v.status === 'REJECTED') extra = `<p class="muted" style="margin:0">Reason: ${esc(v.reason)}</p>`;
   if (v.status === 'OFFER') extra = `
     <div class="offer"><dl class="kv"><dt>Amount</dt><dd>${inr(v.offer.amount_inr)}</dd><dt>Tenure</dt><dd>${v.offer.tenure_months} months</dd>
-      <dt>EMI</dt><dd>${inr(v.offer.monthly_emi_inr)}</dd><dt>Interest rate</dt><dd>${v.offer.interest_rate_annual_pct}%</dd></dl></div>
+      <dt>EMI</dt><dd>${inr(v.offer.monthly_emi_inr)}</dd><dt>Interest rate</dt><dd>${v.offer.interest_rate_annual_pct}%</dd>
+      ${v.offer.cost ? `<dt>Fees</dt><dd>${inr(v.offer.cost.assumed_fees_inr)}</dd><dt>You receive</dt><dd>${inr(v.offer.cost.net_disbursement_inr)}</dd><dt>Estimated interest</dt><dd>${inr(v.offer.cost.estimated_interest_inr)}</dd><dt>Total payable</dt><dd>${inr(v.offer.cost.estimated_total_instalments_inr + v.offer.cost.assumed_fees_inr)}</dd>` : ''}</dl>
+      <p>Conditional offer. Accepting re-runs the checks; a manager must still approve.</p>
+      <ul>${(v.offer.conditions || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>
     <div class="row" style="margin-top:16px"><button class="btn" data-act="accept" ${st.busy ? 'disabled' : ''}>Accept offer</button><button class="btn ghost" data-act="decline" ${st.busy ? 'disabled' : ''}>Decline</button></div>`;
   if (v.status === 'INFO_NEEDED') {
     st.upd = st.upd || { ...v.form };
@@ -252,10 +275,10 @@ function renderStatus() {
 async function sendUpdate() {
   readForm(st.upd);
   const u = st.upd, n = x => x !== '' && x != null && !isNaN(+x);
-  if (!n(u.monthly_income_inr) || +u.monthly_income_inr <= 0 || !n(u.existing_monthly_obligations_inr) || !n(u.essential_monthly_expenses_inr)) {
+  if (!n(u.monthly_income_inr) || +u.monthly_income_inr <= 0 || !n(u.existing_monthly_obligations_inr) || +u.existing_monthly_obligations_inr < 0 || !n(u.essential_monthly_expenses_inr) || +u.essential_monthly_expenses_inr < 0) {
     st.err = 'Fill in all amounts'; return renderStatus();
   }
-  st.busy = true; st.err = ''; renderStatus();
+  st.statusRequest++; st.busy = true; st.err = ''; renderStatus();
   try {
     st.status = await api(`/applications/${encodeURIComponent(st.access.application_id)}/update`, { method: 'POST', body: {
       pin: st.access.pin, request_id: uid(), ...figures(u), requested_amount_inr: +u.requested_amount_inr,
@@ -266,7 +289,7 @@ async function sendUpdate() {
 }
 
 async function answerOffer(accept) {
-  st.busy = true; renderStatus();
+  st.statusRequest++; st.busy = true; renderStatus();
   try {
     st.status = await api(`/applications/${encodeURIComponent(st.access.application_id)}/offer`, { method: 'POST',
       body: { pin: st.access.pin, request_id: uid(), accept } });
@@ -278,7 +301,7 @@ async function answerOffer(accept) {
 /* ── Events ─────────────────────────────────────────────────────────── */
 app.addEventListener('click', async e => {
   const go_ = e.target.closest('[data-go]');
-  if (go_) { if (go_.dataset.go === 'apply') { st.step = 1; st.key = uid(); st.link = null; st.kfs = false; st.consent = false; } return go(go_.dataset.go); }
+  if (go_) { if (go_.dataset.go === 'apply') { if (!st.product) return toast('Loading the loan product. Please try again shortly.', true); st.step = 1; st.key = uid(); st.link = null; st.kfs = false; st.consent = false; } return go(go_.dataset.go); }
   const segBtn = e.target.closest('.seg button');
   if (segBtn) {
     const name = segBtn.parentElement.dataset.seg; readForm(st.f);
@@ -291,6 +314,13 @@ app.addEventListener('click', async e => {
     return refreshQuote(obj);
   }
   const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
+  if (st.busy) return;
+  if (act === 'demo-open') {
+    const demo = st.demos[+$('#demo-case').value]; if (!demo) return;
+    st.access = { application_id: demo.application_id, pin: demo.pin };
+    st.upd = null; st.link = null; st.consent = false; st.status = null;
+    go('status'); return loadStatus(false);
+  }
   if (act === 'back') { readForm(st.f); st.err = ''; if (st.step === 1) return go('home'); st.step--; return render(); }
   if (act === 'next') {
     readForm(st.f); st.err = validate(st.step); if (st.err) return render();
@@ -306,7 +336,7 @@ app.addEventListener('click', async e => {
   if (act === 'lookup') {
     const form = $('#form'); const id = form.application_id.value.trim().toUpperCase(), pin = form.pin.value.trim();
     if (!id || !/^[0-9]{6}$/.test(pin)) { st.err = 'Enter your application ID and 6-digit PIN'; return renderTrack(); }
-    st.access = { application_id: id, pin }; st.err = ''; st.upd = null; st.status = null; st.view = 'status';
+    st.access = { application_id: id, pin }; st.err = ''; st.upd = null; st.status = null; st.link = null; st.consent = false; go('status');
     return loadStatus(false);
   }
   if (act === 'update') return sendUpdate();
@@ -331,6 +361,14 @@ app.addEventListener('keydown', e => {
   try {
     st.product = await api('/product');
     if (st.product.mode === 'SYNTHETIC_DEMO') $('#mode').classList.remove('hidden');
+    if (st.product.mode === 'SYNTHETIC_DEMO') {
+      try {
+        const response = await fetch('/demo/session', { cache: 'no-store' });
+        const session = await response.json();
+        if (response.ok && session.mode === 'SYNTHETIC_DEMO') st.demos = session.seeded_applicants || [];
+        if (st.view === 'home') render();
+      } catch (e) { /* normal application flow still works without the sample picker */ }
+    }
   } catch (e) {
     app.innerHTML = `<div class="card"><h2>Applications are closed</h2><p class="muted">${esc(e.message)}</p></div>`;
   }
