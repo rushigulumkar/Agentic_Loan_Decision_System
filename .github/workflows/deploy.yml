@@ -1,58 +1,70 @@
-name: Deploy Agentic Loan Decision System
+name: Loan Intelligence CI and Render deployment
 
 on:
   push:
     branches: [ Main, main, production ]
   pull_request:
     branches: [ Main, main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Python 3.11
-      uses: actions/setup-python@v4
-      with:
-        python-version: "3.11"
-        
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        
-    - name: Run tests
-      run: |
-        python -m pytest tests/test_rule_engine.py tests/test_risk_agent.py tests/test_agents.py tests/test_integration.py tests/test_api.py tests/test_authoritative_decision.py tests/test_real_training.py tests/test_policy_evidence.py tests/test_review_workflow.py tests/test_recourse.py tests/test_cashflow.py tests/test_monitoring.py tests/test_pd_serving.py -v
-        
-    - name: Test API health
-      run: |
-        python -c "from utils.config import config; print('Config OK')"
-        python -c "from utils.llm_utility import get_llm; print('LLM OK')"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install application dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Validate lending controls
+        # Legacy approval-dataset checks need generated files intentionally absent from Git.
+        run: python -m pytest tests/ --ignore=tests/test_pipeline.py -q --tb=short
 
-  deploy-api:
-    needs: test
+  hosted-demo:
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Deploy to Render
-      uses: johnbeynon/render-deploy-action@v0.0.8
-      with:
-        service-id: ${{ secrets.RENDER_SERVICE_ID }}
-        api-key: ${{ secrets.RENDER_API_KEY }}
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-demo.txt
+      - name: Install the exact Render demo environment
+        run: python -m pip install -r requirements-demo.txt
+      - name: Exercise hosted startup and investor workflow
+        env:
+          LOAN_HOSTED_DEMO: "true"
+          RENDER_EXTERNAL_HOSTNAME: localhost
+          PORT: "8767"
+        run: |
+          python -m demo.hosted > /tmp/loan-intelligence-demo.log 2>&1 &
+          DEMO_PID=$!
+          trap 'kill "$DEMO_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8767/demo/session > /dev/null; then break; fi
+            if ! kill -0 "$DEMO_PID" 2>/dev/null; then cat /tmp/loan-intelligence-demo.log; exit 1; fi
+            sleep 2
+          done
+          python -m demo.smoke --url http://127.0.0.1:8767
 
-  deploy-frontend:
-    needs: test
+  deploy-render:
+    needs: [ test, hosted-demo ]
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/Main'
     steps:
-    - name: Trigger Streamlit Cloud Deploy
-      run: |
-        echo "Streamlit Community Cloud will auto-deploy from main branch"
-        # Streamlit Cloud automatically deploys on push to main
+      - name: Trigger the configured Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            curl --fail --silent --show-error --request POST "$RENDER_DEPLOY_HOOK_URL" > /dev/null
+            echo "Render deployment requested after both validation jobs passed."
+          else
+            echo "Render Blueprint uses branch Main with autoDeployTrigger: checksPass."
+            echo "Enable that setting on the linked Render service, or configure RENDER_DEPLOY_HOOK_URL."
+          fi

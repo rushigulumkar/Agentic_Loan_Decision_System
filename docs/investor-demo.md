@@ -122,3 +122,44 @@ and re-evaluation using the real APIs. It changes synthetic session data, so res
 the demo afterward for a clean investor presentation. Automated unit/API tests are
 in `tests/test_pd_serving.py` and `tests/test_monitoring.py`, with training checks
 in `tests/test_real_training.py`.
+
+
+## Hosted investor demo on Render
+
+`render.yaml` defines a separate **loan-intelligence-demo** Python web service from
+branch **Main**, with the frontend at `/console/`. Build with
+`pip install -r requirements-demo.txt` and start with `python -m demo.hosted`.
+`LOAN_HOSTED_DEMO=true` explicitly opts into a public synthetic demo. Render supplies
+`RENDER_EXTERNAL_HOSTNAME` and `PORT`; the server trusts that exact hostname, binds
+on `0.0.0.0`, and runs one worker. Do not run the local-only launcher on Render.
+The Blueprint requests deployment after CI checks pass; manually created services
+must use the matching branch/build/start settings in their Render configuration.
+
+The hosted demo generates isolated synthetic credentials, statements, policies,
+default outcomes and a fresh SQLite session at startup. It discards external
+bank/cloud credentials and never loads `.env`. The normal `api.app:app` entry point
+has no demo routes. No bank connection or production borrower data is needed.
+
+This is a **public shared demonstration**, with synthetic supervisor capabilities
+available to visitors. Use fictional information only. Changes made by one visitor
+are visible to others, including drift holds and review actions. Sessions and their
+exports are disposable; they reset on a deploy/restart. There is no persistent-disk
+or paid-service requirement in this configuration. A free instance can sleep when
+idle, so open the page before presenting and allow startup to finish.
+
+For an explicitly authorized hosted check:
+
+```powershell
+python -m demo.smoke --url https://YOUR-OBSERVED-SERVICE.onrender.com --allow-hosted-demo
+```
+
+This flag allows only HTTPS Render subdomains whose session identifies itself as
+hosted and synthetic. It never enables testing arbitrary production endpoints.
+The check changes synthetic data; redeploy without source changes afterward for a
+clean presentation. No real scores, approval rates or investment returns are claimed.
+
+GitHub Actions now runs lending tests and a separate Linux job that starts the
+exact pinned Render environment and executes the investor workflow. Deployments
+use **Main**. An optional `RENDER_DEPLOY_HOOK_URL` repository secret can trigger a
+deploy after both jobs pass; the secret is never committed. Render service details
+and observed deployment status determine the real URL, not the requested name.

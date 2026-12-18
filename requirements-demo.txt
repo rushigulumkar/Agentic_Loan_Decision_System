@@ -1,0 +1,16 @@
+# Hosted synthetic investor demo. No bank credentials or cloud LLM/vector clients.
+# Pin the fitted-model and server environment; train/calibrate on each fresh boot.
+numpy==2.4.6
+pandas==3.0.6
+scikit-learn==1.9.1
+scipy==1.17.1
+xgboost==3.2.0
+joblib==1.6.0
+pydantic==2.12.5
+fastapi==0.141.1
+uvicorn==0.53.0
+httpx==0.28.1
+sqlalchemy==2.0.54
+langchain-core==1.6.4
+python-dotenv==1.2.3
+PyYAML==6.0.3

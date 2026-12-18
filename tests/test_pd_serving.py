@@ -52,7 +52,7 @@ def pd_app(calibrated_release,monkeypatch,tmp_path):
     root,release,checksum,data,report=calibrated_release
     monkeypatch.setenv("PD_RELEASE_ROOT",str(root))
     monkeypatch.setenv("CASHFLOW_PROVIDER_KEYS",json.dumps({"fixture-bank":KEY}))
-    monkeypatch.setattr(app.state,"data_mode","SYNTHETIC_DEMO",raising=False)
+    monkeypatch.setitem(app.state._state,"data_mode","SYNTHETIC_DEMO")
     tenant="pd-test-"+uuid.uuid4().hex
     app.dependency_overrides[authenticated_principal]=lambda:Principal("pd-operator",tenant,("integrator","reviewer","supervisor","auditor"))
     profile=MonitorPolicy(version="pd-fixture-1",numeric_features=tuple(f["name"] for f in release.feature_specs),
@@ -161,7 +161,7 @@ def test_current_approval_classifier_cannot_be_used_as_pd_release(calibrated_rel
 
 def test_activation_rejects_synthetic_release_in_live_mode(pd_app,monkeypatch):
     client,tenant,release,bundle,prepare=pd_app
-    monkeypatch.setattr(app.state,"data_mode","LIVE")
+    monkeypatch.setitem(app.state._state,"data_mode","LIVE")
     response=client.post("/api/v1/models/pd/activate",json=command(release_id=release.release_id,expected_generation=1))
     assert response.status_code==409 and "Synthetic" in response.text
 

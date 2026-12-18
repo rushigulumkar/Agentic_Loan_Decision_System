@@ -1,4 +1,4 @@
-"""Local-only synthetic adapters. This module is absent from the production app."""
+"""Explicit synthetic demo adapters, absent from the live lending app."""
 import json
 import math
 import uuid
@@ -7,7 +7,7 @@ from datetime import datetime,timedelta,timezone
 from typing import Literal
 import httpx
 import numpy as np
-from fastapi import Depends,HTTPException
+from fastapi import Depends,HTTPException,Response,Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel,ConfigDict
 from api.auth import Principal,require
@@ -57,7 +57,17 @@ def create_app(context):
     from utils.review_models import MonitoringBaseline,MonitoringDeployment,MonitoringObservation,MonitoringSubject
     app.state.data_mode="SYNTHETIC_DEMO"
     evaluate._orchestrator=LoanDecisionOrchestrator(soft_compliance=soft_compliance,data_mode="SYNTHETIC_DEMO")
-    app.add_middleware(TrustedHostMiddleware,allowed_hosts=["127.0.0.1","localhost","testserver"])
+    app.add_middleware(TrustedHostMiddleware,allowed_hosts=context.get("allowed_hosts",["127.0.0.1","localhost","testserver"]))
+    if context.get("hosted"):
+        @app.middleware("http")
+        async def hosted_headers(request:Request,call_next):
+            response=await call_next(request)
+            response.headers["X-Robots-Tag"]="noindex, nofollow"
+            response.headers["X-Content-Type-Options"]="nosniff"
+            response.headers["Referrer-Policy"]="same-origin"
+            if request.url.path.startswith(("/api/","/demo/")):
+                response.headers["Cache-Control"]="no-store"
+            return response
     original_lifespan=app.router.lifespan_context
 
     def add_samples(db,samples,prefix):
@@ -116,9 +126,11 @@ def create_app(context):
     app.router.lifespan_context=lifespan
 
     @app.get("/demo/session")
-    def session():
-        return {"mode":"SYNTHETIC_DEMO","token":context["token"],"tenant":TENANT,
-            "notice":"All borrowers, bank statements, policies, scores and portfolio samples are synthetic. No production lending validation or RBI certification is claimed.",
+    def session(response:Response):
+        response.headers["Cache-Control"]="no-store"
+        return {"mode":"SYNTHETIC_DEMO","hosted":bool(context.get("hosted")),"token":context["token"],"tenant":TENANT,
+            "notice":("Public shared demo: use fictional information only; data resets on restart. " if context.get("hosted") else "")+
+                "All borrowers, bank statements, policies, scores and portfolio samples are synthetic. No production lending validation or RBI certification is claimed.",
             "cohort_note":"Monitoring includes 80 manufactured historical samples plus this demo session's applications."}
 
     @app.post("/demo/prepare")

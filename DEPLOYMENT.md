@@ -1,3 +1,9 @@
+> **Current investor deployment:** [Hosted demo instructions](docs/investor-demo.md#hosted-investor-demo-on-render).
+> `render.yaml` targets a separate synthetic-only Render web service on **Main**,
+> built with `requirements-demo.txt` and started with `python -m demo.hosted`.
+> The operator frontend and API share the service; the frontend URL ends in `/console/`.
+> The older infrastructure notes below describe live integration and the earlier prototype.
+
 > Current v6 deployment requires [calibrated PD releases](docs/pd-serving.md),
 > [reviewed policy snapshots](docs/policy-evidence.md), authenticated roles,
 > consented cash-flow evidence and matching monitoring controls. The cloud-provider,

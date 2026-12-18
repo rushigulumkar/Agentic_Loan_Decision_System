@@ -9,13 +9,17 @@ from urllib.parse import urlparse
 import httpx
 
 
-def exercise(url):
+def exercise(url,*,allow_hosted_demo=False):
     parsed=urlparse(url)
-    if parsed.hostname not in {"127.0.0.1","localhost"} or parsed.scheme!="http":
-        raise ValueError("Smoke workflow is restricted to a loopback synthetic demo")
+    local=parsed.hostname in {"127.0.0.1","localhost"} and parsed.scheme=="http"
+    hosted=(allow_hosted_demo and parsed.scheme=="https" and parsed.hostname is not None
+            and parsed.hostname.endswith(".onrender.com") and parsed.username is None and parsed.password is None)
+    if not local and not hosted:
+        raise ValueError("Use loopback, or explicitly allow a hosted HTTPS Render synthetic demo")
     with httpx.Client(base_url=url,timeout=90,trust_env=False) as client:
         session=client.get("/demo/session").json()
         if session.get("mode")!="SYNTHETIC_DEMO":raise ValueError("Refusing to change a non-demo workspace")
+        if not local and session.get("hosted") is not True:raise ValueError("Refusing a non-hosted demo target")
         client.headers["Authorization"]="Bearer "+session["token"]
         def call(method,path,body=None,headers=None):
             response=client.request(method,path,json=body,headers=headers)
@@ -89,7 +93,9 @@ def exercise(url):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url",default="http://127.0.0.1:8765")
-    print(json.dumps(exercise(parser.parse_args().url),indent=2))
+    parser.add_argument("--allow-hosted-demo",action="store_true",help="Allow only an identified HTTPS .onrender.com synthetic demo")
+    args=parser.parse_args()
+    print(json.dumps(exercise(args.url,allow_hosted_demo=args.allow_hosted_demo),indent=2))
 
 
 if __name__=="__main__":main()

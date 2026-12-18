@@ -16,7 +16,7 @@ python -m demo.run --port 8765
 
 Open [Loan Intelligence](http://127.0.0.1:8765/console/). Each launch trains and validates the reproducible synthetic PD model, creates an isolated local database and seeds approval, review and rejection examples. On Windows, `./Start-InvestorDemo.ps1 -Port 8765 -Background` starts a hidden local worker.
 
-The console supports editable applications, evidence inspection, human review, verified recourse, drift alerts, recovery and downloads. The [walkthrough](docs/investor-demo.md) explains the scenarios and local-only demo credentials.
+The console supports editable applications, evidence inspection, human review, verified recourse, drift alerts, recovery and downloads. `render.yaml` now configures a separate public synthetic demo from branch `Main`, served by `python -m demo.hosted` at `/console/`. The [walkthrough](docs/investor-demo.md) explains the scenarios and local-only demo credentials.
 
 ## Current implementation
 

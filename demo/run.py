@@ -9,7 +9,11 @@ from pathlib import Path
 from datetime import datetime,timezone,timedelta,date
 
 
-def configure():
+def configure(*,hosted=False):
+    if hosted:
+        from demo.hosted import deployment_settings
+        settings=deployment_settings()
+        hostname=settings["hostname"]
     root=Path(__file__).resolve().parents[1]
     session=root/"data"/"investor-demo"/uuid.uuid4().hex
     session.mkdir(parents=True,exist_ok=False)
@@ -20,12 +24,16 @@ def configure():
         if name=="DATABASE_URL" or any(term in name for term in ("API_KEY","HF_TOKEN","HUGGINGFACE","CHROMA_CLOUD")):
             os.environ.pop(name,None)
     token=secrets.token_urlsafe(32);provider_key=secrets.token_urlsafe(48)
-    os.environ.update(ENVIRONMENT="development",SQLITE_PATH=str(session/"demo.db"),
+    os.environ.update(ENVIRONMENT="production" if hosted else "development",SQLITE_PATH=str(session/"demo.db"),
         POLICY_LENDER_ID="synthetic-demo-lender",POLICY_LENDER_TYPE="NBFC",POLICY_JURISDICTION="IN",
         POLICY_SNAPSHOT_PATH=str(session/"policy.json"),CASHFLOW_PROVIDER_KEYS=json.dumps({"synthetic-demo-provider":provider_key}),
         CORS_ORIGINS="",LOAN_API_IDENTITIES=json.dumps([{"token_sha256":hashlib.sha256(token.encode()).hexdigest(),
             "user_id":"investor-demo-operator","tenant_id":"synthetic-investor-demo",
             "roles":["integrator","reviewer","supervisor","auditor"]}]))
+    allowed_hosts=["127.0.0.1","localhost","testserver"]
+    if hosted:
+        allowed_hosts.append(hostname)
+    os.environ["ALLOWED_HOSTS"]=",".join(allowed_hosts)
     os.environ["PD_RELEASE_ROOT"]=str(session/"pd-releases")
     from pipeline.synthetic_pd import build_demo_release
     release,release_checksum,reference_data,validation=build_demo_release(session/"pd-training")
@@ -61,7 +69,8 @@ def configure():
     snapshot=Snapshot(citations=(citation,),bindings=bindings)
     (session/"policy.json").write_text(json.dumps({"snapshot":snapshot.model_dump(mode="json"),
         "snapshot_sha256":digest(snapshot.model_dump(mode="json"))}),encoding="utf-8")
-    return {"token":token,"provider_key":provider_key,"policy":policy,"session":session,"release":release,"release_checksum":release_checksum,"reference_data":reference_data}
+    return {"token":token,"provider_key":provider_key,"policy":policy,"session":session,"release":release,"release_checksum":release_checksum,"reference_data":reference_data,
+        "hosted":hosted,"allowed_hosts":allowed_hosts}
 
 
 def main():
