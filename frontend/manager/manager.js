@@ -300,12 +300,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.open) c
 async function wake(url, onWait, limitMs = 150000) {
   const started = Date.now();
   for (let attempt = 1; ; attempt++) {
-    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = setTimeout(() => ctrl && ctrl.abort(), 15000);
     try {
-      const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+      const res = await fetch(url, ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' });
       clearTimeout(timer);
       // Any JSON reply comes from the API itself; proxy and sleep errors are HTML or timeouts.
-      if (res.ok || res.status === 404 || (res.headers.get('content-type') || '').includes('json')) return res;
+      const type = res.headers && res.headers.get ? res.headers.get('content-type') || '' : '';
+      if (res.ok || res.status === 404 || type.includes('json')) return res;
     } catch (e) { clearTimeout(timer); }
     const waited = Date.now() - started;
     if (waited > limitMs) throw new Error('The server did not respond');
