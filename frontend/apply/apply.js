@@ -356,10 +356,36 @@ app.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); app.querySelector('[data-act="next"],[data-act="lookup"]')?.click(); }
 });
 
+/* The API can sleep between visits (free hosting). Wait for it with a time limit and retries.
+   Resolves with the API's Response; 404 means "no demo here" and is returned, not retried. */
+async function wake(url, onWait, limitMs = 150000) {
+  const started = Date.now();
+  for (let attempt = 1; ; attempt++) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      // Any JSON reply comes from the API itself; proxy and sleep errors are HTML or timeouts.
+      if (res.ok || res.status === 404 || (res.headers.get('content-type') || '').includes('json')) return res;
+    } catch (e) { clearTimeout(timer); }
+    const waited = Date.now() - started;
+    if (waited > limitMs) throw new Error('The server did not respond');
+    onWait(Math.round(waited / 1000), attempt);
+    await new Promise(r => setTimeout(r, Math.min(2000 * attempt, 6000)));
+  }
+}
+
 (async function boot() {
   render();
   try {
-    st.product = await api('/product');
+    const banner = document.createElement('div'); banner.className = 'wake-banner hidden'; document.body.prepend(banner);
+    const res = await wake('/api/v1/applicant/product', seconds => {
+      banner.textContent = `Waking up the server… it sleeps when nobody uses it (${seconds}s)`; banner.classList.remove('hidden');
+    });
+    banner.remove();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'Applications are not open');
+    st.product = data;
     if (st.product.mode === 'SYNTHETIC_DEMO') $('#mode').classList.remove('hidden');
     if (st.product.mode === 'SYNTHETIC_DEMO') {
       try {
@@ -370,6 +396,9 @@ app.addEventListener('keydown', e => {
       } catch (e) { /* normal application flow still works without the sample picker */ }
     }
   } catch (e) {
-    app.innerHTML = `<div class="card"><h2>Applications are closed</h2><p class="muted">${esc(e.message)}</p></div>`;
+    document.querySelector('.wake-banner')?.remove();
+    app.innerHTML = /did not respond/.test(e.message)
+      ? `<div class="card"><h2>Server is not responding</h2><p class="muted">Try again in a moment.</p><button class="btn" onclick="location.reload()">Try again</button></div>`
+      : `<div class="card"><h2>Applications are closed</h2><p class="muted">${esc(e.message)}</p></div>`;
   }
 })();

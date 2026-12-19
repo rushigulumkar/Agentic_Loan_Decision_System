@@ -281,6 +281,7 @@ document.addEventListener('click', async e => {
     catch (err) { toast(err.message, true); }
     return loadDash(true);
   }
+  if (a === 'reconnect') return boot();
   if (a === 'signin') {
     st.token = $('#signin-form').key.value.trim(); if (!st.token) return;
     try { await api('/api/v1/manager/dashboard'); $('#signin-err').textContent = ''; start(); }
@@ -294,10 +295,40 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.open) closeDrawer(); });
 
-(async function boot() {
+/* The API can sleep between visits (free hosting). Wait for it with a time limit and retries.
+   Resolves with the API's Response; 404 means "no demo here" and is returned, not retried. */
+async function wake(url, onWait, limitMs = 150000) {
+  const started = Date.now();
+  for (let attempt = 1; ; attempt++) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      // Any JSON reply comes from the API itself; proxy and sleep errors are HTML or timeouts.
+      if (res.ok || res.status === 404 || (res.headers.get('content-type') || '').includes('json')) return res;
+    } catch (e) { clearTimeout(timer); }
+    const waited = Date.now() - started;
+    if (waited > limitMs) throw new Error('The server did not respond');
+    onWait(Math.round(waited / 1000), attempt);
+    await new Promise(r => setTimeout(r, Math.min(2000 * attempt, 6000)));
+  }
+}
+
+async function boot() {
+  const waking = $('#waking');
+  waking.innerHTML = '<div class="card wake"><span class="spin dark"></span><h2>Connecting…</h2></div>';
+  waking.classList.remove('hidden'); $('#signin').classList.add('hidden');
   try {
-    const res = await fetch('/demo/session', { cache: 'no-store' });
+    const res = await wake('/demo/session', seconds => {
+      waking.innerHTML = `<div class="card wake"><span class="spin dark"></span><h2>Waking up the server…</h2>
+        <p class="muted">It sleeps when nobody uses it. This takes up to a minute. ${seconds}s</p></div>`;
+    });
+    waking.classList.add('hidden');
     if (res.ok) { const s = await res.json(); st.token = s.token; st.demo = true; $('#demo').classList.remove('hidden'); return start(); }
-  } catch (e) { /* not a demo */ }
-  $('#signin').classList.remove('hidden');
-})();
+    $('#signin').classList.remove('hidden');
+  } catch (e) {
+    waking.innerHTML = `<div class="card wake"><h2>Server is not responding</h2>
+      <p class="muted">Try again in a moment.</p><button class="btn" data-act="reconnect">Try again</button></div>`;
+  }
+}
+boot();

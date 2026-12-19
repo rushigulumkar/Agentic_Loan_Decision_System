@@ -1,0 +1,18 @@
+name: Keep demo API awake
+
+# Render's free plan sleeps after ~15 minutes idle, which made the Vercel pages wait
+# (blank) while it woke up. A light ping every 10 minutes keeps it responsive.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the Render health check
+        run: curl -fsS --max-time 120 --retry 3 --retry-delay 20 -o /dev/null https://loan-intelligence-demo.onrender.com/health

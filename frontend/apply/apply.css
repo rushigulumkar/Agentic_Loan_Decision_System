@@ -46,3 +46,4 @@
 .note{background:var(--amber-soft);border-radius:12px;padding:14px 16px}
 .offer{background:var(--blue-soft);border-radius:12px;padding:16px 18px}
 .demo-cases{margin-top:22px}.demo-cases .btn{margin-top:16px}.demo-cases h2{font-size:24px}
+.wake-banner{background:var(--amber-soft);color:var(--amber);text-align:center;padding:10px 16px;font-size:14px;font-weight:600}
