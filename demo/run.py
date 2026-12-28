@@ -42,7 +42,10 @@ def configure(*,hosted=False):
     # raised a false drift alarm about 30% of the time; at 150-200 it is under 0.5%.
     policy=MonitorPolicy(version="SYNTHETIC-DEMO-1",minimum_reference=40,minimum_window=150,minimum_group=10,
         numeric_features=tuple(f["name"] for f in release.feature_specs),
-        minimum_outcomes=10,maximum_window=200,refresh_every=20,group_dimensions=("gender",),
+        minimum_outcomes=10,maximum_window=200,refresh_every=20,
+        # Reports refresh only after 20 new applications, so a quiet demo that stays awake would go
+        # stale at the default 24 hours and send everyone to review. 720 hours is the schema maximum.
+        maximum_report_age_hours=720,group_dimensions=("gender",),
         review_out_of_range=True,outcome_horizon_months=release.outcome_definition.horizon_months,
         outcome_dpd_threshold=release.outcome_definition.dpd_threshold)
     from rules.policy_evidence import Citation,Binding,Snapshot,digest

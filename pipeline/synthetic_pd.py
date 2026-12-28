@@ -1,11 +1,16 @@
 """Reproducible default-outcome simulation for software demonstration, never real lending validation."""
 import json
 import math
+from datetime import datetime,timedelta,timezone
 from pathlib import Path
 import numpy as np
 import pandas as pd
 from pipeline.train_real import train_run,evaluate_run
 from pipeline.release_pd import build_release
+
+# Synthetic demo artifacts only: the hosted demo can stay awake for weeks without rebuilding them.
+# Lender releases keep the 30-day default in pipeline.release_pd.
+DEMO_VALIDITY=timedelta(days=365)
 
 
 def product_rate():
@@ -66,5 +71,6 @@ def build_demo_release(directory,*,registry=None):
     data,config=generate(directory/"input")
     run=directory/"run";train_run(data,config,run);report=evaluate_run(data,run)
     release,checksum=build_release(run,reviewed_by="synthetic-demo-bootstrap",evidence_ref="urn:synthetic-pd-demo:validation",
-        justification="Software demonstration using simulated defaults and an untouched synthetic out-of-time test; no real lending claim.",root=registry)
+        justification="Software demonstration using simulated defaults and an untouched synthetic out-of-time test; no real lending claim.",root=registry,
+        valid_until=datetime.now(timezone.utc)+DEMO_VALIDITY)
     return release,checksum,data,report

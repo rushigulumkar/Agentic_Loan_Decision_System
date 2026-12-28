@@ -19,6 +19,7 @@ from monitoring.service import run_monitoring
 from rules.policy_evidence import digest
 from demo.identity import synthetic_identity
 from demo.catalog import EXTRA_SEEDS, seed_body
+from pipeline.synthetic_pd import DEMO_VALIDITY
 
 TENANT="synthetic-investor-demo"
 
@@ -136,7 +137,7 @@ def create_app(context):
             artifact=build_baseline(reference,context["policy"],version="SYNTHETIC-DEMO-REFERENCE-1",product="personal",
                 model_version=MODEL_VERSION,preprocessing_version=PREPROCESSING_VERSION,score_semantics="DEFAULT_PROBABILITY",outcome_definition=context["release"].outcome_definition,
                 source_ref="urn:synthetic-demo:manufactured-cohort",data_sha256=digest(reference),
-                reference_start=now-timedelta(days=90),reference_end=now-timedelta(days=30),valid_until=now+timedelta(days=7))
+                reference_start=now-timedelta(days=90),reference_end=now-timedelta(days=30),valid_until=now+DEMO_VALIDITY)
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://testserver",
                 headers={"Authorization":"Bearer "+context["token"]}) as activation_client:
                 activated=await activation_client.post("/api/v1/models/pd/activate",json={"request_id":uuid.uuid4().hex,
