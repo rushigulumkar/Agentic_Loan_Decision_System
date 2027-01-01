@@ -34,7 +34,7 @@ h1{font-size:30px}h2{font-size:22px}h3{font-size:17px}
 /* Form */
 label.field{display:block}
 label.field>span{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
-input[type=text],input[type=number],input[type=password],select,textarea{
+input[type=text],input[type=search],input[type=number],input[type=password],select,textarea{
   width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:#fff;outline:none;transition:border .15s}
 input:focus,select:focus,textarea:focus{border-color:var(--green);box-shadow:0 0 0 3px #18534414}
 textarea{min-height:88px;resize:vertical}

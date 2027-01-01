@@ -1,0 +1,45 @@
+# Keeps secrets and local data out of the image: the Dockerfile runs `COPY . .`.
+# Supply settings at run time as environment variables, never inside the image.
+
+# --- Secrets ---
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.crt
+**/secret.txt
+**/.streamlit
+
+# --- Local data, databases and model releases (mounted or configured at deploy time) ---
+data
+chroma_db
+models
+logs
+artifacts
+**/*.db
+**/*.sqlite3
+**/*.log
+
+# --- Git, editor and tool files ---
+.git
+.github
+.gitignore
+.dockerignore
+.agents
+.claude
+.vscode
+.idea
+.vercel
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/node_modules
+**/.venv
+**/venv
+**/dist
+
+# --- Not needed to run the app ---
+Dockerfile
+tests
+docs
+brag-output*
